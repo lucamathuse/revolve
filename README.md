@@ -68,7 +68,7 @@ Changes save as you make them. The settings window runs as a separate process an
 
 ### The rest
 
-The tray icon has Settings, Pause and Quit. Pause helps with games that don't like global input hooks.
+The tray icon has Settings, Pause and Quit. Pause helps with games that don't like global input hooks, and for apps you never want Revolve in, add them under General > Excluded apps.
 
 The config is a plain TOML file and reloads as soon as you save it. If you break it, Revolve keeps the last working version and shows a notification with the error.
 
@@ -170,11 +170,11 @@ Working today:
 - [x] Screen edge handling and per-monitor DPI
 - [x] Settings window with live preview, icon picker and trigger recording
 - [x] Config that reloads on save, portable mode, start with Windows
+- [x] Excluded apps, where Revolve's buttons and keys work as usual
 
 Next up:
 
 - [ ] Icons taken from a shortcut (.lnk), and picking a ring's apps from the ones that are running
-- [ ] A list of apps where Revolve turns itself off, for games that don't get along with it
 
 For the first public release:
 
@@ -201,7 +201,7 @@ Not yet. Windows doesn't let a normal app send input to an elevated one. The sig
 It can. Map the gesture button to a spare key like F13 in Options+ and use F13 as your Revolve trigger.
 
 **A game doesn't like it.**
-Pause Revolve from the tray menu. Some anti-cheat software blocks global input hooks. A list of apps where Revolve switches itself off is on the roadmap.
+Add it under General > Excluded apps in the settings, and Revolve leaves its buttons and keys alone while it's in front. Some anti-cheat software blocks global input hooks altogether; in that case, pause Revolve from the tray while you play.
 
 **Will there be a macOS or Linux version?**
 No. Revolve talks to Win32 directly, which is a big part of why it's so small. On Linux or macOS I'd recommend [Kando](https://github.com/kando-menu/kando).
