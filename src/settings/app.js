@@ -1,0 +1,815 @@
+"use strict";
+
+const G = {
+  add: 0xE710, delete: 0xE74D, more: 0xE712, chevronDown: 0xE70D, keyboard: 0xE765, mouse: 0xE962,
+  settings: 0xE713, info: 0xE946, error: 0xE783, warning: 0xE7BA, back: 0xE72B, forward: 0xE72A,
+  power: 0xE7E8, document: 0xE8A5, edit: 0xE70F, label: 0xE8EC, action: 0xE945, apps: 0xE71D, folder: 0xE8B7,
+};
+const MAX_SLICES = 12;
+const MOUSE_BUTTONS = ["middle", "x1", "x2", "back", "forward", "mbutton"];
+
+const state = {
+  model: null,
+  problem: null,
+  icons: [],
+  autostart: false,
+  configPath: "",
+  version: "",
+  page: "rings",
+  ring: 0,
+  slice: 0,
+  expanded: new Set(),
+  saveError: null,
+};
+
+const waiting = new Map();
+let nextId = 1;
+
+function send(message) {
+  window.chrome.webview.postMessage(message);
+}
+
+function ask(message) {
+  const id = nextId++;
+  return new Promise((resolve) => {
+    waiting.set(id, resolve);
+    send({ ...message, id });
+  });
+}
+
+window.chrome.webview.addEventListener("message", (event) => {
+  const message = event.data;
+  if (message.id && waiting.has(message.id)) {
+    waiting.get(message.id)(message);
+    waiting.delete(message.id);
+    return;
+  }
+  switch (message.type) {
+    case "init":
+      applyTheme(message.theme);
+      state.model = message.model;
+      state.problem = message.problem;
+      state.icons = sortIcons(message.icons);
+      state.autostart = message.autostart;
+      state.configPath = message.configPath;
+      state.version = message.version;
+      ensureBasics();
+      renderNav();
+      render();
+      break;
+    case "theme":
+      applyTheme(message);
+      refreshPreview();
+      break;
+    case "saved":
+      state.saveError = message.ok ? null : message.error;
+      renderInfobar();
+      break;
+    case "autostart":
+      state.autostart = message.on;
+      break;
+  }
+});
+
+function applyTheme(theme) {
+  document.body.classList.toggle("light", !theme.dark);
+  const [light3, light2, , , dark1, dark2] = theme.accent;
+  const root = document.documentElement.style;
+  root.setProperty("--accent-fill", theme.dark ? light2 : dark1);
+  root.setProperty("--accent-text", theme.dark ? light3 : dark2);
+  root.setProperty("--on-accent", theme.dark ? "#000000" : "#ffffff");
+}
+
+function sortIcons(codes) {
+  return [...codes].sort((a, b) => (ICON_NAMES[a] ? 0 : 1) - (ICON_NAMES[b] ? 0 : 1) || a - b);
+}
+
+function ensureBasics() {
+  const model = state.model;
+  if (!model.rings.length) model.rings.push({ name: "default", slices: [{ label: "New slice", icon: "E734" }] });
+  if (!model.triggers.length) model.triggers.push({ mouse: "X2", ring: model.rings[0].name, tap: "passthrough" });
+}
+
+let saveTimer = 0;
+
+function changed() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => send({ type: "save", model: cleanModel() }), 350);
+  refreshPreview();
+}
+
+function cleanModel() {
+  const model = JSON.parse(JSON.stringify(state.model));
+  for (const ring of model.rings) {
+    for (const slice of ring.slices) {
+      for (const key of ["icon", "args"]) if (slice[key] === "") delete slice[key];
+      if (slice.launch === undefined) delete slice.args;
+      if (slice.run === undefined || !slice.console) delete slice.console;
+    }
+    ring.apps = (ring.apps || []).map((a) => a.trim()).filter(Boolean);
+    if (!ring.apps.length) delete ring.replaces;
+  }
+  for (const trigger of model.triggers) if (!trigger.mouse) delete trigger.tap;
+  return model;
+}
+
+function h(tag, props, ...children) {
+  const el = document.createElement(tag);
+  for (const [key, value] of Object.entries(props || {})) {
+    if (value === false || value == null) continue;
+    if (key === "class") el.className = value;
+    else if (key.startsWith("on")) el.addEventListener(key.slice(2), value);
+    else if (key === "value") el.value = value;
+    else el.setAttribute(key, value === true ? "" : value);
+  }
+  for (const child of children.flat()) {
+    if (child == null || child === false) continue;
+    el.append(child instanceof Node ? child : document.createTextNode(child));
+  }
+  return el;
+}
+
+function glyph(code, cls = "") {
+  return h("span", { class: `glyph ${cls}`, "aria-hidden": "true" }, String.fromCodePoint(code));
+}
+
+function button(label, { accent, icon, onclick, disabled, title } = {}) {
+  return h("button", { class: `button${accent ? " accent" : ""}`, onclick, disabled, title }, icon && glyph(icon), label);
+}
+
+function iconButton(code, title, onclick, disabled = false) {
+  return h("button", { class: "icon-button", title, "aria-label": title, onclick, disabled }, glyph(code));
+}
+
+function textbox(value, oninput, { placeholder, multiline, width, label } = {}) {
+  const el = h(multiline ? "textarea" : "input", {
+    class: "textbox",
+    value: value ?? "",
+    placeholder,
+    spellcheck: "false",
+    "aria-label": label || placeholder,
+    oninput: (e) => oninput && oninput(e.target.value),
+  });
+  if (width) el.style.width = width;
+  return el;
+}
+
+function toggle(on, onchange, label) {
+  const el = h("button", { class: `toggle${on ? " on" : ""}`, role: "switch", "aria-checked": String(on), "aria-label": label },
+    h("span", { class: "toggle-label" }, on ? "On" : "Off"), h("span", { class: "toggle-track" }));
+  el.addEventListener("click", () => {
+    on = !on;
+    el.classList.toggle("on", on);
+    el.setAttribute("aria-checked", String(on));
+    el.firstChild.textContent = on ? "On" : "Off";
+    onchange(on);
+  });
+  return el;
+}
+
+function combo(options, value, onchange, { width, label } = {}) {
+  const current = options.find((o) => o.value === value) || options[0];
+  const el = h("button", { class: "button combo", "aria-label": label, "aria-haspopup": "listbox" },
+    h("span", { class: "combo-text" }, current ? current.label : ""), glyph(G.chevronDown));
+  if (width) el.style.width = width;
+  el.addEventListener("click", () =>
+    openMenu(el, options.map((o) => ({ label: o.label, selected: o.value === value, run: () => onchange(o.value) })), el.offsetWidth));
+  return el;
+}
+
+function card({ icon, header, description, control, iconElement }) {
+  return h("div", { class: "card" },
+    iconElement || (icon != null && glyph(icon)),
+    h("div", { class: "card-text" },
+      h("span", { class: "card-header" }, header),
+      description && h("span", { class: "card-description" }, description)),
+    control && h("div", { class: "card-control" }, control));
+}
+
+function keycaps(text) {
+  const parts = (text || "").split("+").map((p) => p.trim()).filter(Boolean);
+  return h("span", { class: "keys" }, parts.length ? parts.map((p) => h("span", { class: "keycap" }, p)) : h("span", { class: "card-description" }, "Not set"));
+}
+
+let openFlyout = null;
+
+function showFlyout(anchor, content, minWidth, extraClass = "") {
+  closeFlyout();
+  const flyout = h("div", { class: `flyout ${extraClass}` }, content);
+  if (minWidth) flyout.style.minWidth = `${minWidth}px`;
+  document.body.append(flyout);
+  const a = anchor.getBoundingClientRect();
+  const f = flyout.getBoundingClientRect();
+  const below = a.bottom + 4 + f.height <= window.innerHeight - 8;
+  flyout.style.top = `${below ? a.bottom + 4 : Math.max(8, a.top - 4 - f.height)}px`;
+  flyout.style.left = `${Math.min(Math.max(8, a.left), window.innerWidth - f.width - 8)}px`;
+  openFlyout = { flyout, anchor };
+  return flyout;
+}
+
+function closeFlyout() {
+  if (openFlyout) {
+    openFlyout.flyout.remove();
+    openFlyout = null;
+  }
+}
+
+document.addEventListener("mousedown", (e) => {
+  if (openFlyout && !openFlyout.flyout.contains(e.target) && !openFlyout.anchor.contains(e.target)) closeFlyout();
+}, true);
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && openFlyout) {
+    const anchor = openFlyout.anchor;
+    closeFlyout();
+    anchor.focus();
+  }
+});
+window.addEventListener("blur", closeFlyout);
+window.addEventListener("resize", closeFlyout);
+
+function openMenu(anchor, items, minWidth) {
+  if (openFlyout && openFlyout.anchor === anchor) return closeFlyout();
+  const flyout = showFlyout(anchor, items.map((item) =>
+    h("button", {
+      class: `menu-item${item.selected ? " selected" : ""}`,
+      disabled: item.disabled,
+      onclick: () => { closeFlyout(); anchor.focus(); item.run(); },
+    }, item.label)), minWidth);
+  (flyout.querySelector(".selected") || flyout.querySelector(".menu-item:not(:disabled)"))?.focus();
+  flyout.addEventListener("keydown", (e) => {
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    e.preventDefault();
+    const entries = [...flyout.querySelectorAll(".menu-item:not(:disabled)")];
+    const at = entries.indexOf(document.activeElement);
+    entries[(at + (e.key === "ArrowDown" ? 1 : -1) + entries.length) % entries.length]?.focus();
+  });
+}
+
+function dialog({ title, body, primary, check }) {
+  return new Promise((resolve) => {
+    const error = h("div", { class: "dialog-error" });
+    const close = (result) => { smoke.remove(); resolve(result); };
+    const confirm = () => {
+      const problem = check ? check() : null;
+      if (problem) error.textContent = problem;
+      else close(true);
+    };
+    const smoke = h("div", { class: "smoke" },
+      h("div", { class: "dialog", role: "dialog", "aria-modal": "true", "aria-label": title },
+        h("div", { class: "dialog-body" }, h("h3", null, title), body, error),
+        h("div", { class: "dialog-footer" }, button(primary, { accent: true, onclick: confirm }), button("Cancel", { onclick: () => close(false) }))));
+    smoke.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") close(false);
+      if (e.key === "Enter" && e.target.tagName !== "TEXTAREA") confirm();
+    });
+    document.body.append(smoke);
+    (smoke.querySelector("input") || smoke.querySelector(".button.accent")).focus();
+  });
+}
+
+let recording = false;
+
+function keyName(code) {
+  if (/^Key[A-Z]$/.test(code)) return code.slice(3);
+  if (/^Digit\d$/.test(code)) return code.slice(5);
+  if (/^Numpad\d$/.test(code)) return `Num${code.slice(6)}`;
+  if (/^F\d{1,2}$/.test(code)) return code;
+  const names = {
+    Space: "Space", Enter: "Enter", NumpadEnter: "Enter", Tab: "Tab", Backspace: "Backspace", Delete: "Delete",
+    Insert: "Insert", Home: "Home", End: "End", PageUp: "PageUp", PageDown: "PageDown", ArrowLeft: "Left",
+    ArrowRight: "Right", ArrowUp: "Up", ArrowDown: "Down", PrintScreen: "PrintScreen", Pause: "Pause",
+    ContextMenu: "Apps", Equal: "Plus", Minus: "Minus", Comma: "Comma", Period: "Period",
+    MediaPlayPause: "MediaPlayPause", MediaTrackNext: "MediaNext", MediaTrackPrevious: "MediaPrev", MediaStop: "MediaStop",
+    AudioVolumeUp: "VolumeUp", AudioVolumeDown: "VolumeDown", AudioVolumeMute: "VolumeMute",
+    BrowserBack: "BrowserBack", BrowserForward: "BrowserForward", BrowserRefresh: "BrowserRefresh",
+  };
+  return names[code] || null;
+}
+
+function modifiersOf(e) {
+  return [e.ctrlKey && "Ctrl", e.altKey && "Alt", e.shiftKey && "Shift", e.metaKey && "Win"].filter(Boolean);
+}
+
+function record(recordButton, allowMouse, done) {
+  if (recording) return;
+  recording = true;
+  const original = recordButton.innerHTML;
+  recordButton.classList.add("recording");
+  recordButton.textContent = allowMouse ? "Press keys or a mouse button" : "Press a shortcut";
+  send({ type: "hold", on: true });
+
+  const finish = (value) => {
+    window.removeEventListener("keydown", onKey, true);
+    window.removeEventListener("mousedown", onMouse, true);
+    window.removeEventListener("mouseup", stopNavigation, true);
+    window.removeEventListener("blur", cancel);
+    send({ type: "hold", on: false });
+    recording = false;
+    recordButton.classList.remove("recording");
+    recordButton.innerHTML = original;
+    if (value) done(value);
+  };
+  const cancel = () => finish(null);
+  const onKey = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.code === "Escape" && !modifiersOf(e).length) return finish(null);
+    const key = keyName(e.code);
+    if (key) finish([...modifiersOf(e), key].join("+"));
+  };
+  const onMouse = (e) => {
+    const name = { 1: "Middle", 3: "X1", 4: "X2" }[e.button];
+    if (allowMouse && name) {
+      e.preventDefault();
+      e.stopPropagation();
+      return finish([...modifiersOf(e), name].join("+"));
+    }
+    finish(null);
+  };
+  const stopNavigation = (e) => { if (e.button === 3 || e.button === 4) e.preventDefault(); };
+
+  setTimeout(() => {
+    window.addEventListener("keydown", onKey, true);
+    window.addEventListener("mousedown", onMouse, true);
+    window.addEventListener("mouseup", stopNavigation, true);
+    window.addEventListener("blur", cancel);
+  });
+}
+
+window.addEventListener("mouseup", (e) => { if (e.button === 3 || e.button === 4) e.preventDefault(); });
+window.addEventListener("contextmenu", (e) => { if (!e.target.closest("input, textarea")) e.preventDefault(); });
+
+const PAGES = [
+  { id: "rings", label: "Rings", icon: null },
+  { id: "triggers", label: "Triggers", icon: G.mouse },
+  { id: "general", label: "General", icon: G.settings },
+  { id: "about", label: "About", icon: G.info },
+];
+
+function ringSymbol(size = 16) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("width", size);
+  svg.setAttribute("height", size);
+  svg.setAttribute("viewBox", "-8 -8 16 16");
+  svg.setAttribute("aria-hidden", "true");
+  svg.innerHTML = '<circle r="6" fill="none" stroke="currentColor" stroke-width="1.25"/>' +
+    '<path d="M -2.6 -4.3 A 5 5 0 0 1 2.6 -4.3" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>';
+  return svg;
+}
+
+function renderNav() {
+  const nav = document.getElementById("nav");
+  nav.replaceChildren(
+    h("div", { class: "app-title" }, ringSymbol(16), "ringmenu"),
+    ...PAGES.map((p) => h("button", {
+      class: `nav-item${state.page === p.id ? " selected" : ""}`,
+      "aria-current": state.page === p.id ? "page" : false,
+      onclick: () => { state.page = p.id; renderNav(); render(); },
+    }, p.icon ? glyph(p.icon) : ringSymbol(16), p.label)));
+}
+
+function render() {
+  closeFlyout();
+  const content = document.getElementById("content");
+  const scroll = content.scrollTop;
+  const page = h("div", { class: "page", id: `page-${state.page}` });
+  if (state.problem) {
+    page.append(h("h1", null, "Settings"), problemBar());
+  } else {
+    ({ rings: renderRings, triggers: renderTriggers, general: renderGeneral, about: renderAbout })[state.page](page);
+  }
+  content.replaceChildren(page);
+  content.scrollTop = scroll;
+  renderInfobar();
+}
+
+function problemBar() {
+  return h("div", { class: "infobar caution" }, glyph(G.warning),
+    h("div", { class: "infobar-text" },
+      h("span", { class: "infobar-title" }, "Your config file has a problem"), state.problem),
+    button("Open file", { onclick: () => send({ type: "openConfig" }) }));
+}
+
+function renderInfobar() {
+  const page = document.querySelector(".page");
+  if (!page) return;
+  page.querySelector(".infobar.save")?.remove();
+  if (!state.saveError) return;
+  const bar = h("div", { class: "infobar save" }, glyph(G.error),
+    h("div", { class: "infobar-text" }, h("span", { class: "infobar-title" }, "Not saved yet"), state.saveError));
+  page.querySelector("h1").after(bar);
+}
+
+function currentRing() {
+  state.ring = Math.min(state.ring, state.model.rings.length - 1);
+  const ring = state.model.rings[state.ring];
+  state.slice = Math.min(state.slice, ring.slices.length - 1);
+  return ring;
+}
+
+function actionOf(slice) {
+  return ACTION_KEYS.find((key) => slice[key] != null) || "none";
+}
+
+const ACTION_KEYS = ["keys", "text", "launch", "run", "window", "ring"];
+const WINDOW_ACTIONS = [
+  { value: "minimize", label: "Minimize" },
+  { value: "maximize", label: "Maximize or restore" },
+  { value: "close", label: "Close" },
+  { value: "topmost", label: "Keep on top (on/off)" },
+  { value: "next-monitor", label: "Move to next monitor" },
+];
+
+function isFileIcon(icon) {
+  return /[\\/.]/.test(icon || "");
+}
+
+function fileName(path) {
+  return path.split(/[\\/]/).pop();
+}
+
+function renderRings(page) {
+  const ring = currentRing();
+  const rings = state.model.rings;
+  page.append(h("h1", null, "Rings"));
+
+  page.append(h("div", { class: "stack" },
+    card({
+      iconElement: ringSymbol(20),
+      header: "Ring",
+      description: `${ring.slices.length} of ${MAX_SLICES} slices`,
+      control: [
+        combo(rings.map((r, i) => ({ value: i, label: r.name })), state.ring, (i) => { state.ring = i; state.slice = 0; render(); }, { width: "200px", label: "Ring" }),
+        button("New ring", { icon: G.add, onclick: newRing }),
+        iconButtonMenu("More ring options", [
+          { label: "Rename", run: renameRing },
+          { label: "Delete", run: deleteRing, disabled: rings.length < 2 },
+        ]),
+      ],
+    }),
+    ...appCards(ring)));
+
+  const preview = h("img", {
+    class: "preview",
+    id: "preview",
+    alt: "Preview of the ring",
+    tabindex: "0",
+    draggable: "false",
+    onclick: (e) => pickFromPreview(e, ring),
+    onkeydown: (e) => {
+      const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+      if (!step) return;
+      e.preventDefault();
+      state.slice = (state.slice + step + ring.slices.length) % ring.slices.length;
+      render();
+      document.getElementById("preview")?.focus();
+    },
+  });
+  const previewPane = h("div", { class: "preview-pane" },
+    preview,
+    h("span", { class: "preview-caption" }, "Click a slice to edit it"),
+    button("Add slice", { icon: G.add, disabled: ring.slices.length >= MAX_SLICES, onclick: () => addSlice(ring) }));
+
+  page.append(h("div", { class: "ring-layout" }, previewPane, sliceEditor(ring)));
+  refreshPreview();
+}
+
+function appCards(ring) {
+  const others = state.model.rings.filter((r) => r !== ring);
+  if (!others.length) return [];
+  const fallback = (others.find((r) => r.name === "default") || others[0]).name;
+  const apps = textbox((ring.apps || []).join(", "), (v) => {
+    ring.apps = v.split(",").map((a) => a.trim()).filter(Boolean);
+    if (ring.apps.length && !others.some((r) => r.name === ring.replaces)) ring.replaces = fallback;
+    changed();
+  }, { placeholder: "chrome.exe, msedge.exe", width: "220px", label: "Apps" });
+  return [
+    card({ icon: G.apps, header: "Use in these apps", description: "Opens instead of another ring while one of them is in front", control: apps }),
+    card({
+      header: "Instead of",
+      control: combo(others.map((r) => ({ value: r.name, label: r.name })), ring.replaces || fallback, (v) => { ring.replaces = v; changed(); }, { width: "200px", label: "Instead of" }),
+    }),
+  ];
+}
+
+function iconButtonMenu(title, items) {
+  const el = iconButton(G.more, title, () => openMenu(el, items, 160));
+  return el;
+}
+
+function sliceEditor(ring) {
+  const slice = ring.slices[state.slice];
+  const kind = actionOf(slice);
+  const fileIcon = isFileIcon(slice.icon);
+  const iconCode = fileIcon ? 0xE8B9 : parseInt(slice.icon || "E734", 16);
+
+  const iconButtonEl = h("button", { class: "button", "aria-label": "Choose icon" },
+    h("span", { class: "icon-preview" }, Number.isFinite(iconCode) ? String.fromCodePoint(iconCode) : ""),
+    h("span", null, fileIcon ? fileName(slice.icon) : (slice.icon || "E734").toUpperCase()));
+  iconButtonEl.addEventListener("click", () => openIconPicker(iconButtonEl, iconCode, (icon) => {
+    slice.icon = typeof icon === "number" ? icon.toString(16).toUpperCase() : icon;
+    changed();
+    render();
+  }));
+
+  const cards = [
+    card({ icon: G.label, header: "Label", control: textbox(slice.label, (v) => { slice.label = v; changed(); }, { label: "Label", width: "220px" }) }),
+    card({ icon: iconCode, header: "Icon", control: iconButtonEl }),
+    card({
+      icon: G.action,
+      header: "Action",
+      control: combo([
+        { value: "none", label: "Nothing yet" },
+        { value: "keys", label: "Press a shortcut" },
+        { value: "text", label: "Type text" },
+        { value: "launch", label: "Open an app, file or website" },
+        { value: "run", label: "Run a command" },
+        { value: "window", label: "Change the window" },
+        { value: "ring", label: "Open another ring" },
+      ], kind, (value) => { setAction(slice, value, ring); changed(); render(); }, { width: "220px", label: "Action" }),
+    }),
+  ];
+
+  if (kind === "keys") {
+    const input = textbox(slice.keys, (v) => { slice.keys = v; changed(); }, { placeholder: "Ctrl+Shift+T", width: "160px", label: "Shortcut" });
+    const recordButton = button("Record", { icon: G.keyboard });
+    recordButton.addEventListener("click", () => record(recordButton, false, (value) => { slice.keys = value; input.value = value; changed(); }));
+    cards.push(card({ header: "Shortcut", control: [input, recordButton] }));
+  } else if (kind === "text") {
+    cards.push(card({ header: "Text to type", control: textbox(slice.text, (v) => { slice.text = v; changed(); }, { multiline: true, width: "260px", label: "Text to type" }) }));
+  } else if (kind === "launch") {
+    const input = textbox(slice.launch, (v) => { slice.launch = v; changed(); }, { placeholder: "notepad.exe or https://…", width: "200px", label: "What to open" });
+    const browse = button("Browse", {
+      onclick: async () => {
+        const reply = await ask({ type: "browse" });
+        if (reply.path) { slice.launch = reply.path; input.value = reply.path; changed(); }
+      },
+    });
+    cards.push(card({ header: "Open", control: [input, browse] }));
+    cards.push(card({ header: "Arguments", control: textbox(slice.args, (v) => { slice.args = v; changed(); }, { placeholder: "Optional", width: "200px", label: "Arguments" }) }));
+  } else if (kind === "run") {
+    cards.push(card({ header: "Command", control: textbox(slice.run, (v) => { slice.run = v; changed(); }, { placeholder: "git pull", width: "260px", label: "Command" }) }));
+    cards.push(card({ header: "Show the console window", control: toggle(!!slice.console, (on) => { slice.console = on; changed(); }, "Show the console window") }));
+  } else if (kind === "window") {
+    cards.push(card({ header: "What happens to the window in front", control: combo(WINDOW_ACTIONS, slice.window, (v) => { slice.window = v; changed(); }, { width: "220px", label: "Window action" }) }));
+  } else if (kind === "ring") {
+    const others = state.model.rings.filter((r) => r !== ring);
+    cards.push(card({
+      header: "Ring to open",
+      description: others.length ? null : "Make another ring first.",
+      control: others.length
+        ? combo(others.map((r) => ({ value: r.name, label: r.name })), slice.ring, (v) => { slice.ring = v; changed(); }, { width: "200px", label: "Ring to open" })
+        : button("New ring", { icon: G.add, onclick: newRing }),
+    }));
+  }
+
+  const count = ring.slices.length;
+  cards.push(card({
+    header: "Position",
+    description: `Slice ${state.slice + 1} of ${count}`,
+    control: [
+      iconButton(G.back, "Move counter-clockwise", () => moveSlice(ring, -1), count < 2),
+      iconButton(G.forward, "Move clockwise", () => moveSlice(ring, 1), count < 2),
+      button("Delete slice", { icon: G.delete, disabled: count < 2, onclick: () => deleteSlice(ring) }),
+    ],
+  }));
+
+  return h("div", { class: "stack" }, cards);
+}
+
+function setAction(slice, kind, ring) {
+  for (const key of [...ACTION_KEYS, "args", "console"]) delete slice[key];
+  if (kind === "window") slice.window = WINDOW_ACTIONS[0].value;
+  else if (kind === "ring") slice.ring = state.model.rings.find((r) => r !== ring)?.name ?? "";
+  else if (kind !== "none") slice[kind] = "";
+}
+
+function pickFromPreview(e, ring) {
+  const box = e.currentTarget.getBoundingClientRect();
+  const dx = e.clientX - (box.left + box.width / 2);
+  const dy = e.clientY - (box.top + box.height / 2);
+  const distance = Math.hypot(dx, dy);
+  if (distance < 28 || distance > 128) return;
+  const step = (2 * Math.PI) / ring.slices.length;
+  const angle = (Math.atan2(dx, -dy) + 2 * Math.PI) % (2 * Math.PI);
+  state.slice = Math.floor((angle + step / 2) / step) % ring.slices.length;
+  render();
+}
+
+let previewSeq = 0;
+
+async function refreshPreview() {
+  if (state.page !== "rings" || !state.model || state.problem) return;
+  const seq = ++previewSeq;
+  const ring = currentRing();
+  const reply = await ask({ type: "preview", ring: JSON.parse(JSON.stringify(ring)), selected: state.slice, scale: window.devicePixelRatio });
+  const img = document.getElementById("preview");
+  if (seq === previewSeq && img && reply.png) img.src = reply.png;
+}
+
+function openIconPicker(anchor, current, onpick) {
+  const grid = h("div", { class: "icon-grid", role: "listbox", "aria-label": "Icons" });
+  const fill = (query) => {
+    const q = query.trim().toLowerCase();
+    const matches = state.icons.filter((code) => !q || (ICON_NAMES[code] || "").toLowerCase().includes(q) || code.toString(16).includes(q));
+    grid.replaceChildren(...matches.slice(0, 800).map((code) =>
+      h("button", {
+        class: `icon-cell${code === current ? " selected" : ""}`,
+        title: `${ICON_NAMES[code] || "Icon"} (${code.toString(16).toUpperCase()})`,
+        "aria-label": ICON_NAMES[code] || code.toString(16),
+        onclick: () => { closeFlyout(); onpick(code); },
+      }, String.fromCodePoint(code))));
+  };
+  const search = textbox("", fill, { placeholder: "Search icons", label: "Search icons" });
+  const file = button("Choose a file", {
+    icon: G.folder,
+    onclick: async () => {
+      closeFlyout();
+      const reply = await ask({ type: "browse", icon: true });
+      if (reply.path) onpick(reply.path);
+    },
+  });
+  fill("");
+  showFlyout(anchor, [h("div", { class: "icon-flyout-bar" }, search, file), grid], 0, "icon-flyout");
+  search.focus();
+}
+
+function addSlice(ring) {
+  if (ring.slices.length >= MAX_SLICES) return;
+  ring.slices.splice(state.slice + 1, 0, { label: "New slice", icon: "E734" });
+  state.slice += 1;
+  changed();
+  render();
+}
+
+function deleteSlice(ring) {
+  if (ring.slices.length < 2) return;
+  ring.slices.splice(state.slice, 1);
+  state.slice = Math.max(0, state.slice - 1);
+  changed();
+  render();
+}
+
+function moveSlice(ring, direction) {
+  const n = ring.slices.length;
+  const to = (state.slice + direction + n) % n;
+  [ring.slices[state.slice], ring.slices[to]] = [ring.slices[to], ring.slices[state.slice]];
+  state.slice = to;
+  changed();
+  render();
+}
+
+function nameProblem(name, own) {
+  if (!name.trim()) return "Give the ring a name.";
+  if (state.model.rings.some((r) => r !== own && r.name === name.trim())) return "There's already a ring with that name.";
+  return null;
+}
+
+async function newRing() {
+  const input = textbox("", null, { placeholder: "Name", label: "Ring name" });
+  const ok = await dialog({ title: "New ring", body: input, primary: "Create", check: () => nameProblem(input.value, null) });
+  if (!ok) return;
+  state.model.rings.push({ name: input.value.trim(), slices: [{ label: "New slice", icon: "E734" }] });
+  state.ring = state.model.rings.length - 1;
+  state.slice = 0;
+  changed();
+  render();
+}
+
+async function renameRing() {
+  const ring = currentRing();
+  const input = textbox(ring.name, null, { label: "Ring name" });
+  const ok = await dialog({ title: "Rename ring", body: input, primary: "Rename", check: () => nameProblem(input.value, ring) });
+  if (!ok) return;
+  const name = input.value.trim();
+  for (const trigger of state.model.triggers) if ((trigger.ring || "default") === ring.name) trigger.ring = name;
+  for (const other of state.model.rings) {
+    if (other.replaces === ring.name) other.replaces = name;
+    for (const slice of other.slices) if (slice.ring === ring.name) slice.ring = name;
+  }
+  ring.name = name;
+  changed();
+  render();
+}
+
+async function deleteRing() {
+  const ring = currentRing();
+  const ok = await dialog({ title: `Delete "${ring.name}"?`, body: h("p", null, "Its slices will be gone. Triggers that open it will open another ring instead."), primary: "Delete" });
+  if (!ok) return;
+  state.model.rings.splice(state.ring, 1);
+  const fallback = state.model.rings[0].name;
+  for (const trigger of state.model.triggers) if ((trigger.ring || "default") === ring.name) trigger.ring = fallback;
+  for (const other of state.model.rings) {
+    if (other.replaces === ring.name) {
+      const next = state.model.rings.find((r) => r !== other);
+      if (next) other.replaces = next.name;
+      else { delete other.replaces; other.apps = []; }
+    }
+    for (const slice of other.slices) if (slice.ring === ring.name) setAction(slice, "none", other);
+  }
+  state.ring = 0;
+  state.slice = 0;
+  changed();
+  render();
+}
+
+function triggerInput(trigger) {
+  return trigger.mouse || trigger.keys || "";
+}
+
+function setTriggerInput(trigger, value) {
+  const last = value.split("+").pop().trim().toLowerCase();
+  if (MOUSE_BUTTONS.includes(last)) {
+    delete trigger.keys;
+    trigger.mouse = value;
+    trigger.tap = trigger.tap || "passthrough";
+  } else {
+    delete trigger.mouse;
+    delete trigger.tap;
+    trigger.keys = value;
+  }
+}
+
+function renderTriggers(page) {
+  const { triggers, rings } = state.model;
+  page.append(h("h1", null, "Triggers"));
+  const list = h("div", { class: "stack" });
+  triggers.forEach((trigger, index) => list.append(triggerExpander(trigger, index, triggers, rings)));
+  page.append(list);
+  page.append(h("div", { style: "margin-top: 16px" }, button("Add trigger", {
+    icon: G.add,
+    onclick: () => {
+      triggers.push({ mouse: "Middle", ring: rings[0].name, tap: "passthrough" });
+      state.expanded.add(triggers.length - 1);
+      changed();
+      render();
+    },
+  })));
+}
+
+function triggerExpander(trigger, index, triggers, rings) {
+  const isMouse = !!trigger.mouse;
+  const ringName = trigger.ring || "default";
+  const tapText = trigger.tap === "sticky" ? "a tap keeps it open" : "a tap clicks as usual";
+  const expanded = state.expanded.has(index);
+
+  const header = h("div", { class: "card clickable", role: "button", tabindex: "0", "aria-expanded": String(expanded) },
+    glyph(isMouse ? G.mouse : G.keyboard),
+    h("div", { class: "card-text" },
+      h("span", { class: "card-header" }, keycaps(triggerInput(trigger))),
+      h("span", { class: "card-description" }, `Opens "${ringName}"${isMouse ? `, ${tapText}` : ""}`)),
+    h("div", { class: "card-control" }, glyph(G.chevronDown, "chevron")));
+  const flip = () => {
+    if (state.expanded.has(index)) state.expanded.delete(index);
+    else state.expanded.add(index);
+    render();
+  };
+  header.addEventListener("click", flip);
+  header.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); flip(); } });
+
+  const input = textbox(triggerInput(trigger), (v) => { setTriggerInput(trigger, v); changed(); }, { width: "180px", label: "Button or shortcut" });
+  input.addEventListener("change", render);
+  const recordButton = button("Record", { icon: isMouse ? G.mouse : G.keyboard });
+  recordButton.addEventListener("click", () => record(recordButton, true, (value) => { setTriggerInput(trigger, value); changed(); render(); }));
+
+  const rows = [
+    card({ header: "Button or shortcut", control: [input, recordButton] }),
+    card({ header: "Opens", control: combo(rings.map((r) => ({ value: r.name, label: r.name })), ringName, (v) => { trigger.ring = v; changed(); render(); }, { width: "200px", label: "Ring" }) }),
+  ];
+  if (isMouse) {
+    rows.push(card({
+      header: "Quick tap",
+      control: combo([
+        { value: "passthrough", label: "Clicks as usual" },
+        { value: "sticky", label: "Keeps the ring open" },
+      ], trigger.tap || "passthrough", (v) => { trigger.tap = v; changed(); render(); }, { width: "200px", label: "Quick tap" }),
+    }));
+  }
+  rows.push(card({
+    header: "Remove this trigger",
+    control: button("Remove", {
+      disabled: triggers.length < 2,
+      onclick: () => {
+        triggers.splice(index, 1);
+        state.expanded = new Set([...state.expanded].filter((i) => i !== index).map((i) => (i > index ? i - 1 : i)));
+        changed();
+        render();
+      },
+    }),
+  }));
+
+  return h("div", { class: `expander${expanded ? "" : " collapsed"}` }, header, h("div", { class: "expander-content" }, rows));
+}
+
+function renderGeneral(page) {
+  page.append(h("h1", null, "General"), h("div", { class: "stack" },
+    card({ icon: G.power, header: "Start with Windows", control: toggle(state.autostart, (on) => send({ type: "autostart", on }), "Start with Windows") }),
+    card({ icon: G.document, header: "Config file", description: state.configPath, control: button("Open", { onclick: () => send({ type: "openConfig" }) }) })));
+}
+
+function renderAbout(page) {
+  page.append(h("h1", null, "About"), h("div", { class: "stack" },
+    card({ iconElement: ringSymbol(20), header: "ringmenu", description: `Version ${state.version}` })));
+}
+
+send({ type: "ready" });

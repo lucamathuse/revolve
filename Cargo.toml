@@ -1,0 +1,22 @@
+[package]
+name = "ringmenu"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+ab_glyph = "0.2.32"
+memmap2 = "0.9.12"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+tiny-skia = { version = "0.12.0", default-features = false, features = ["std", "simd", "png-format"] }
+toml = "1.2.3"
+windows62 = { package = "windows", version = "0.62", features = ["Win32_Foundation"] }
+webview2-com = "0.39.1"
+windows = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_HiDpi", "Win32_System_LibraryLoader", "Win32_System_Registry", "Win32_System_Performance", "Win32_UI_Shell", "Win32_System_Threading", "Win32_Storage_FileSystem", "Win32_System_Environment", "Win32_Security", "Win32_Graphics_Dwm", "Win32_UI_Controls", "Win32_System_Com", "Win32_UI_Shell_Common"] }
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true

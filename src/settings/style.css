@@ -1,0 +1,498 @@
+:root {
+  --text1: #ffffff;
+  --text2: rgba(255, 255, 255, 0.786);
+  --text3: rgba(255, 255, 255, 0.5442);
+  --text-disabled: rgba(255, 255, 255, 0.3628);
+  --card: rgba(255, 255, 255, 0.0512);
+  --card-hover: rgba(255, 255, 255, 0.0837);
+  --card-stroke: rgba(0, 0, 0, 0.1);
+  --control: rgba(255, 255, 255, 0.0605);
+  --control-hover: rgba(255, 255, 255, 0.0837);
+  --control-pressed: rgba(255, 255, 255, 0.0326);
+  --control-disabled: rgba(255, 255, 255, 0.0419);
+  --control-stroke: rgba(255, 255, 255, 0.0698);
+  --control-stroke-top: rgba(255, 255, 255, 0.093);
+  --control-stroke-bottom: rgba(255, 255, 255, 0.0698);
+  --subtle-hover: rgba(255, 255, 255, 0.0605);
+  --subtle-pressed: rgba(255, 255, 255, 0.0419);
+  --textbox: rgba(255, 255, 255, 0.0605);
+  --textbox-focus: rgba(30, 30, 30, 0.7);
+  --textbox-bottom: rgba(255, 255, 255, 0.5442);
+  --flyout: #2c2c2c;
+  --flyout-stroke: rgba(0, 0, 0, 0.2);
+  --flyout-shadow: 0 8px 16px rgba(0, 0, 0, 0.26);
+  --dialog: #202020;
+  --dialog-footer: #1c1c1c;
+  --smoke: rgba(0, 0, 0, 0.3);
+  --divider: rgba(255, 255, 255, 0.0837);
+  --toggle-off-stroke: rgba(255, 255, 255, 0.6047);
+  --toggle-knob-off: rgba(255, 255, 255, 0.786);
+  --critical-bg: #442726;
+  --critical-icon: #ff99a4;
+  --caution-bg: #433519;
+  --caution-icon: #fce100;
+  --focus: #ffffff;
+  --accent-fill: #4cc2ff;
+  --accent-text: #99ebff;
+  --on-accent: #000000;
+  color-scheme: dark;
+}
+
+body.light {
+  --text1: rgba(0, 0, 0, 0.8956);
+  --text2: rgba(0, 0, 0, 0.6063);
+  --text3: rgba(0, 0, 0, 0.4458);
+  --text-disabled: rgba(0, 0, 0, 0.3614);
+  --card: rgba(255, 255, 255, 0.7);
+  --card-hover: rgba(249, 249, 249, 0.5);
+  --card-stroke: rgba(0, 0, 0, 0.0578);
+  --control: rgba(255, 255, 255, 0.7);
+  --control-hover: rgba(249, 249, 249, 0.5);
+  --control-pressed: rgba(249, 249, 249, 0.3);
+  --control-disabled: rgba(249, 249, 249, 0.3);
+  --control-stroke: rgba(0, 0, 0, 0.0578);
+  --control-stroke-top: rgba(0, 0, 0, 0.0578);
+  --control-stroke-bottom: rgba(0, 0, 0, 0.1622);
+  --subtle-hover: rgba(0, 0, 0, 0.0373);
+  --subtle-pressed: rgba(0, 0, 0, 0.0241);
+  --textbox: rgba(255, 255, 255, 0.7);
+  --textbox-focus: #ffffff;
+  --textbox-bottom: rgba(0, 0, 0, 0.4458);
+  --flyout: #f9f9f9;
+  --flyout-stroke: rgba(0, 0, 0, 0.0578);
+  --flyout-shadow: 0 8px 16px rgba(0, 0, 0, 0.14);
+  --dialog: #ffffff;
+  --dialog-footer: #f3f3f3;
+  --smoke: rgba(0, 0, 0, 0.3);
+  --divider: rgba(0, 0, 0, 0.0803);
+  --toggle-off-stroke: rgba(0, 0, 0, 0.4458);
+  --toggle-knob-off: rgba(0, 0, 0, 0.6063);
+  --critical-bg: #fde7e9;
+  --critical-icon: #c42b1c;
+  --caution-bg: #fff4ce;
+  --caution-icon: #9d5d00;
+  --focus: #000000;
+  color-scheme: light;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  background: transparent;
+}
+
+body {
+  display: grid;
+  grid-template-columns: 288px 1fr;
+  font: 14px/20px "Segoe UI Variable Text", "Segoe UI", sans-serif;
+  color: var(--text1);
+  overflow: hidden;
+  user-select: none;
+  -webkit-font-smoothing: antialiased;
+}
+
+.glyph {
+  font-family: "Segoe Fluent Icons", "Segoe MDL2 Assets";
+  font-size: 16px;
+  line-height: 1;
+  font-style: normal;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+button, input, textarea {
+  font: inherit;
+  color: inherit;
+}
+
+:focus { outline: none; }
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+nav {
+  padding: 8px 4px 8px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.app-title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 48px;
+  padding: 0 16px;
+  margin-bottom: 4px;
+  font-size: 12px;
+  color: var(--text2);
+}
+
+.nav-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  height: 36px;
+  padding: 0 12px 0 16px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  text-align: left;
+  cursor: default;
+}
+.nav-item:hover { background: var(--subtle-hover); }
+.nav-item:active { background: var(--subtle-pressed); color: var(--text2); }
+.nav-item.selected { background: var(--subtle-hover); }
+.nav-item.selected::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 10px;
+  width: 3px;
+  height: 16px;
+  border-radius: 2px;
+  background: var(--accent-fill);
+  animation: pill 0.2s cubic-bezier(0, 0, 0, 1);
+}
+@keyframes pill { from { transform: scaleY(0.2); } }
+
+main {
+  overflow-y: auto;
+  padding: 0 40px 40px 28px;
+}
+
+.page {
+  max-width: 1000px;
+  animation: enter 0.25s cubic-bezier(0, 0, 0, 1);
+}
+@keyframes enter { from { opacity: 0; transform: translateY(12px); } }
+
+h1 {
+  font: 600 28px/36px "Segoe UI Variable Display", "Segoe UI", sans-serif;
+  margin: 26px 0 28px;
+}
+
+h2 {
+  font-weight: 600;
+  font-size: 14px;
+  margin: 24px 0 8px 2px;
+}
+
+.stack { display: flex; flex-direction: column; gap: 4px; }
+
+.card {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 68px;
+  padding: 12px 16px 12px 20px;
+  background: var(--card);
+  border: 1px solid var(--card-stroke);
+  border-radius: 4px;
+}
+.card > .glyph, .card > .card-icon { font-size: 20px; width: 20px; flex: none; margin-right: 4px; }
+.card-text { flex: 1; min-width: 0; }
+.card-header { display: block; }
+.card-description { display: block; font-size: 12px; line-height: 16px; color: var(--text2); overflow: hidden; text-overflow: ellipsis; }
+.card-control { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.card-text { flex: 1 1 96px; }
+
+.expander > .card { border-radius: 4px 4px 0 0; }
+.expander.collapsed > .card { border-radius: 4px; }
+.expander > .card.clickable:hover { background: var(--card-hover); }
+.expander-content { display: flex; flex-direction: column; }
+.expander.collapsed .expander-content { display: none; }
+.expander-content .card {
+  border-top: 0;
+  border-radius: 0;
+  min-height: 56px;
+  padding-left: 60px;
+}
+.expander-content .card:last-child { border-radius: 0 0 4px 4px; }
+.chevron { width: 32px; height: 32px; border-radius: 4px; transition: transform 0.15s; }
+.expander:not(.collapsed) .chevron { transform: rotate(180deg); }
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 32px;
+  min-width: 96px;
+  padding: 0 12px;
+  border-radius: 4px;
+  border: 1px solid var(--control-stroke);
+  border-top-color: var(--control-stroke-top);
+  border-bottom-color: var(--control-stroke-bottom);
+  background: var(--control);
+  cursor: default;
+  white-space: nowrap;
+}
+.button:hover { background: var(--control-hover); }
+.button:active { background: var(--control-pressed); color: var(--text2); }
+.button:disabled { background: var(--control-disabled); color: var(--text-disabled); }
+.button .glyph { font-size: 14px; }
+.button.accent {
+  background: var(--accent-fill);
+  color: var(--on-accent);
+  border-color: rgba(255, 255, 255, 0.08);
+  border-bottom-color: rgba(0, 0, 0, 0.4);
+}
+.button.accent:hover { background: color-mix(in srgb, var(--accent-fill) 90%, transparent); }
+.button.accent:active { background: color-mix(in srgb, var(--accent-fill) 80%, transparent); color: color-mix(in srgb, var(--on-accent) 70%, transparent); }
+.button.recording {
+  border: 1px solid var(--accent-fill);
+  color: var(--accent-text);
+}
+
+.icon-button {
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: default;
+}
+.icon-button:hover { background: var(--subtle-hover); }
+.icon-button:active { background: var(--subtle-pressed); color: var(--text2); }
+.icon-button:disabled { color: var(--text-disabled); background: transparent; }
+
+.textbox {
+  height: 32px;
+  width: 240px;
+  padding: 0 10px;
+  border-radius: 4px;
+  border: 1px solid var(--control-stroke);
+  border-bottom-color: var(--textbox-bottom);
+  background: var(--textbox);
+  user-select: text;
+}
+textarea.textbox { height: 72px; padding: 6px 10px; resize: none; line-height: 20px; }
+.textbox::placeholder { color: var(--text3); }
+.textbox:hover { background: var(--control-hover); }
+.textbox:focus {
+  background: var(--textbox-focus);
+  border-bottom: 2px solid var(--accent-fill);
+  padding-bottom: 0;
+}
+textarea.textbox:focus { padding-bottom: 5px; }
+.textbox:focus-visible { outline: none; }
+
+.toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  cursor: default;
+}
+.toggle-track {
+  position: relative;
+  width: 40px;
+  height: 20px;
+  border-radius: 10px;
+  border: 1px solid var(--toggle-off-stroke);
+  background: var(--control);
+  transition: background 0.1s;
+}
+.toggle-track::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 12px;
+  height: 12px;
+  border-radius: 6px;
+  background: var(--toggle-knob-off);
+  transition: left 0.15s cubic-bezier(0, 0, 0, 1), width 0.1s, height 0.1s, top 0.1s;
+}
+.toggle:hover .toggle-track::after { width: 14px; height: 14px; top: 2px; left: 2px; }
+.toggle.on .toggle-track { background: var(--accent-fill); border-color: var(--accent-fill); }
+.toggle.on .toggle-track::after { left: 23px; background: var(--on-accent); }
+.toggle.on:hover .toggle-track::after { left: 22px; }
+.toggle-label { min-width: 24px; text-align: right; }
+
+.combo { justify-content: space-between; min-width: 180px; padding-right: 10px; }
+.combo .glyph { font-size: 12px; color: var(--text2); }
+.combo-text { overflow: hidden; text-overflow: ellipsis; }
+
+.flyout {
+  position: fixed;
+  z-index: 10;
+  padding: 4px;
+  min-width: 160px;
+  background: var(--flyout);
+  border: 1px solid var(--flyout-stroke);
+  border-radius: 8px;
+  box-shadow: var(--flyout-shadow);
+  animation: drop 0.2s cubic-bezier(0, 0, 0, 1);
+}
+@keyframes drop { from { opacity: 0; transform: translateY(-8px); } }
+
+.menu-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  height: 32px;
+  margin: 2px 0;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  text-align: left;
+  cursor: default;
+}
+.menu-item:hover { background: var(--subtle-hover); }
+.menu-item:active { background: var(--subtle-pressed); }
+.menu-item:disabled { color: var(--text-disabled); background: transparent; }
+.menu-item.selected { background: var(--subtle-hover); }
+.menu-item.selected::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 8px;
+  width: 3px;
+  height: 16px;
+  border-radius: 2px;
+  background: var(--accent-fill);
+}
+
+.icon-flyout { width: 392px; padding: 12px; }
+.icon-flyout-bar { display: flex; gap: 8px; margin-bottom: 8px; }
+.icon-flyout-bar .textbox { flex: 1; min-width: 0; }
+.icon-grid {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 4px;
+  max-height: 300px;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+.icon-cell {
+  height: 40px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  font-family: "Segoe Fluent Icons", "Segoe MDL2 Assets";
+  font-size: 20px;
+  cursor: default;
+}
+.icon-cell:hover { background: var(--subtle-hover); }
+.icon-cell.selected { background: var(--accent-fill); color: var(--on-accent); }
+
+.smoke {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  background: var(--smoke);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  animation: fade 0.15s;
+}
+@keyframes fade { from { opacity: 0; } }
+.dialog {
+  width: 440px;
+  background: var(--dialog);
+  border: 1px solid var(--flyout-stroke);
+  border-radius: 8px;
+  box-shadow: 0 32px 64px rgba(0, 0, 0, 0.37);
+  overflow: hidden;
+  animation: pop 0.25s cubic-bezier(0, 0, 0, 1);
+}
+@keyframes pop { from { opacity: 0; transform: scale(1.05); } }
+.dialog-body { padding: 24px; }
+.dialog-body h3 { font: 600 20px/28px "Segoe UI Variable Display", "Segoe UI", sans-serif; margin: 0 0 12px; }
+.dialog-body .textbox { width: 100%; }
+.dialog-error { color: var(--critical-icon); font-size: 12px; min-height: 16px; margin-top: 4px; }
+.dialog-footer {
+  display: grid;
+  grid-auto-columns: 1fr;
+  grid-auto-flow: column;
+  gap: 8px;
+  padding: 24px;
+  background: var(--dialog-footer);
+  border-top: 1px solid var(--card-stroke);
+}
+
+.infobar {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 16px;
+  margin-bottom: 16px;
+  border: 1px solid var(--card-stroke);
+  border-radius: 4px;
+  background: var(--critical-bg);
+}
+.infobar .glyph { color: var(--critical-icon); margin-top: 2px; }
+.infobar.caution { background: var(--caution-bg); }
+.infobar.caution .glyph { color: var(--caution-icon); }
+.infobar-title { font-weight: 600; margin-right: 8px; }
+.infobar-text { flex: 1; user-select: text; }
+
+.keys { display: inline-flex; gap: 4px; flex-wrap: wrap; }
+.keycap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 32px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 4px;
+  border: 1px solid var(--control-stroke);
+  border-bottom-color: var(--control-stroke-bottom);
+  background: var(--control);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.ring-layout {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 16px;
+  margin-top: 16px;
+  align-items: start;
+}
+@media (max-width: 1100px) {
+  .ring-layout { grid-template-columns: 1fr; }
+}
+.preview-pane {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 16px 20px;
+  background: var(--card);
+  border: 1px solid var(--card-stroke);
+  border-radius: 4px;
+}
+.preview {
+  width: 312px;
+  height: 312px;
+  border-radius: 50%;
+}
+.preview:focus-visible { outline-offset: -20px; border-radius: 50%; }
+.preview-caption { font-size: 12px; color: var(--text2); }
+.icon-preview { font-family: "Segoe Fluent Icons", "Segoe MDL2 Assets"; font-size: 20px; }
+
+::-webkit-scrollbar { width: 12px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb {
+  background: var(--text3);
+  border: 5px solid transparent;
+  border-radius: 6px;
+  background-clip: content-box;
+}
+::-webkit-scrollbar-thumb:hover { border-width: 4px; }
