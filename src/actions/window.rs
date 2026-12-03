@@ -26,10 +26,19 @@ pub fn apply(action: WindowAction) {
 }
 
 pub fn foreground_app() -> Option<String> {
+    process_name(foreground_pid())
+}
+
+pub fn foreground_pid() -> u32 {
+    let mut pid = 0;
     unsafe {
-        let window = GetForegroundWindow();
-        let mut pid = 0;
-        GetWindowThreadProcessId(window, Some(&mut pid));
+        GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut pid));
+    }
+    pid
+}
+
+pub fn process_name(pid: u32) -> Option<String> {
+    unsafe {
         let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
         let mut buffer = [0u16; 1024];
         let mut len = buffer.len() as u32;

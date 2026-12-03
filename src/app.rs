@@ -139,6 +139,7 @@ pub fn run() -> Result<()> {
         )?;
 
         hook::set_triggers(config.triggers.clone());
+        hook::set_excluded(config.excluded_apps.clone());
         hook::start(hwnd);
         let tray = Tray::new(hwnd);
         let watch = config_path.parent().and_then(|folder| {
@@ -478,6 +479,7 @@ impl App {
             Ok(config) => {
                 self.close();
                 hook::set_triggers(config.triggers.clone());
+                hook::set_excluded(config.excluded_apps.clone());
                 self.config = config;
             }
             Err(error) => self.tray.notify("Revolve couldn't read your config", &format!("{error}. The previous settings stay active.")),

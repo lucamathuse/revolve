@@ -1,3 +1,4 @@
+use crate::actions::window;
 use crate::config::{Trigger, TriggerInput};
 use crate::keys::{self, MouseButton, ALT, INJECTED_TAG, WIN};
 use std::cell::Cell;
@@ -22,10 +23,19 @@ struct Shared {
     ring_open: bool,
     sticky: bool,
     window: isize,
+    excluded: Vec<String>,
+    excluded_pid: Option<(u32, bool)>,
 }
 
-static SHARED: Mutex<Shared> =
-    Mutex::new(Shared { triggers: Vec::new(), paused: false, ring_open: false, sticky: false, window: 0 });
+static SHARED: Mutex<Shared> = Mutex::new(Shared {
+    triggers: Vec::new(),
+    paused: false,
+    ring_open: false,
+    sticky: false,
+    window: 0,
+    excluded: Vec::new(),
+    excluded_pid: None,
+});
 
 thread_local! {
     static ACTIVE: Cell<Option<(usize, TriggerInput)>> = const { Cell::new(None) };
@@ -45,6 +55,28 @@ pub fn start(window: HWND) {
 
 pub fn set_triggers(triggers: Vec<Trigger>) {
     lock(|s| s.triggers = triggers);
+}
+
+pub fn set_excluded(apps: Vec<String>) {
+    lock(|s| {
+        s.excluded = apps;
+        s.excluded_pid = None;
+    });
+}
+
+fn excluded_in_front(shared: &mut Shared) -> bool {
+    if shared.excluded.is_empty() {
+        return false;
+    }
+    let pid = window::foreground_pid();
+    match shared.excluded_pid {
+        Some((cached, excluded)) if cached == pid => excluded,
+        _ => {
+            let excluded = window::process_name(pid).is_some_and(|name| shared.excluded.contains(&name));
+            shared.excluded_pid = Some((pid, excluded));
+            excluded
+        }
+    }
 }
 
 pub fn set_paused(paused: bool) {
@@ -79,7 +111,7 @@ fn handle_mouse(message: u32, info: &MSLLHOOKSTRUCT) -> bool {
         WM_XBUTTONDOWN | WM_XBUTTONUP => Some(MouseButton::X2),
         _ => None,
     };
-    let Ok(shared) = SHARED.lock() else { return false };
+    let Ok(mut shared) = SHARED.lock() else { return false };
     if shared.paused {
         return false;
     }
@@ -89,7 +121,8 @@ fn handle_mouse(message: u32, info: &MSLLHOOKSTRUCT) -> bool {
         let down = matches!(message, WM_MBUTTONDOWN | WM_XBUTTONDOWN);
         if down && ACTIVE.get().is_none() {
             let modifiers = keys::held_modifiers();
-            if let Some(index) = shared.triggers.iter().position(|t| t.input == input && t.modifiers == modifiers) {
+            let found = shared.triggers.iter().position(|t| t.input == input && t.modifiers == modifiers);
+            if let Some(index) = found.filter(|_| !excluded_in_front(&mut shared)) {
                 ACTIVE.set(Some((index, input)));
                 post(&shared, MSG_TRIGGER_DOWN, index);
                 return true;
@@ -130,7 +163,7 @@ unsafe extern "system" fn keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARA
 }
 
 fn handle_key(vk: u16, down: bool) -> bool {
-    let Ok(shared) = SHARED.lock() else { return false };
+    let Ok(mut shared) = SHARED.lock() else { return false };
     if shared.paused {
         return false;
     }
@@ -159,6 +192,9 @@ fn handle_key(vk: u16, down: bool) -> bool {
     let Some(index) = shared.triggers.iter().position(|t| t.input == input && t.modifiers == modifiers) else {
         return false;
     };
+    if excluded_in_front(&mut shared) {
+        return false;
+    }
     if modifiers & (ALT | WIN) != 0 {
         keys::send_mask_key();
     }

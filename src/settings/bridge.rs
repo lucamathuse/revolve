@@ -39,6 +39,8 @@ enum Request {
 struct Model {
     triggers: Vec<FileTrigger>,
     rings: Vec<ModelRing>,
+    #[serde(default)]
+    excluded_apps: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -115,6 +117,7 @@ impl Bridge {
             Err(error) => (FileConfig::default(), Some(error)),
         };
         let model = Model {
+            excluded_apps: file.excluded_apps,
             triggers: file.trigger,
             rings: file
                 .ring
@@ -135,7 +138,8 @@ impl Bridge {
     }
 
     fn save(&self, model: Model) -> serde_json::Value {
-        let mut file = FileConfig { trigger: model.triggers, ..Default::default() };
+        let excluded_apps = model.excluded_apps.into_iter().map(|a| a.trim().to_string()).filter(|a| !a.is_empty()).collect();
+        let mut file = FileConfig { trigger: model.triggers, excluded_apps, ..Default::default() };
         for ring in model.rings {
             let replaces = if ring.apps.is_empty() { None } else { ring.replaces };
             let entry = FileRing { slice: ring.slices, apps: ring.apps, replaces };

@@ -7,6 +7,9 @@ use std::path::{Path, PathBuf};
 const DEFAULT_CONFIG: &str = r#"# Revolve configuration
 # Save this file and Revolve picks up your changes straight away.
 
+# Apps where Revolve stays out of the way, so its buttons and keys work as usual there:
+# excluded_apps = ["game.exe", "mstsc.exe"]
+
 # What opens a ring.
 #   mouse = "X2"              a mouse button: Middle, X1 or X2, optionally with modifiers ("Ctrl+Middle")
 #   keys  = "Ctrl+Alt+Space"  a keyboard shortcut
@@ -59,6 +62,7 @@ pub const FALLBACK_ICON: char = '\u{E734}';
 pub struct Config {
     pub triggers: Vec<Trigger>,
     pub rings: Vec<Ring>,
+    pub excluded_apps: Vec<String>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -103,6 +107,8 @@ pub enum Icon {
 #[derive(Deserialize, Serialize, Clone, Default)]
 #[serde(deny_unknown_fields)]
 pub struct FileConfig {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub excluded_apps: Vec<String>,
     #[serde(default)]
     pub trigger: Vec<FileTrigger>,
     #[serde(default)]
@@ -209,7 +215,7 @@ pub fn parse(text: &str) -> Result<Config, String> {
             .into_iter()
             .map(|s| parse_slice(s, &find).map_err(|e| format!("ring \"{name}\": {e}")))
             .collect::<Result<Vec<_>, _>>()?;
-        let apps: Vec<String> = ring.apps.iter().map(|a| a.trim().to_lowercase()).filter(|a| !a.is_empty()).collect();
+        let apps = app_names(&ring.apps);
         let replaces = match (apps.is_empty(), ring.replaces.as_deref()) {
             (true, _) => None,
             (false, target) => {
@@ -233,7 +239,21 @@ pub fn parse(text: &str) -> Result<Config, String> {
     if triggers.is_empty() {
         return Err("there is no [[trigger]], so no ring can be opened".into());
     }
-    Ok(Config { triggers, rings })
+    Ok(Config { triggers, rings, excluded_apps: app_names(&file.excluded_apps) })
+}
+
+pub fn app_names(entries: &[String]) -> Vec<String> {
+    entries
+        .iter()
+        .filter_map(|entry| {
+            let name = entry.trim().trim_matches('"').rsplit(['\\', '/']).next()?.to_lowercase();
+            match name.as_str() {
+                "" => None,
+                _ if name.contains('.') => Some(name),
+                _ => Some(format!("{name}.exe")),
+            }
+        })
+        .collect()
 }
 
 fn parse_trigger(entry: &FileTrigger, ring: usize) -> Result<Trigger, String> {
@@ -370,6 +390,16 @@ slice = [{ label = "Tab", keys = "Ctrl+T" }]
         assert!(parse(&two).err().unwrap().contains("only have one"));
         let own = M2.replace("apps = [\"Chrome.exe\"]", "apps = [\"a.exe\"]\nreplaces = \"browser\"");
         assert!(parse(&own).is_err());
+    }
+
+    #[test]
+    fn excluded_apps_are_normalised() {
+        let text = format!("excluded_apps = [\"Game\", 'C:\\Games\\Foo.EXE', \" \"]
+{M2}");
+        let config = parse(&text).unwrap();
+        assert_eq!(config.excluded_apps, ["game.exe", "foo.exe"]);
+        let written = write_file(&read_file(&text).unwrap()).unwrap();
+        assert_eq!(parse(&written).unwrap().excluded_apps, ["game.exe", "foo.exe"]);
     }
 
     #[test]

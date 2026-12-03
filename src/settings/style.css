@@ -538,3 +538,7 @@ textarea.textbox:focus { padding-bottom: 5px; }
 .shortcut-preview .pending .keycap { opacity: 0.6; }
 .shortcut-problem { margin-top: 12px; }
 .shortcut-problem[hidden] { display: none; }
+
+.card.tall { align-items: flex-start; }
+.card.tall > .glyph { margin-top: 2px; }
+.card.tall textarea { height: 104px; resize: vertical; }

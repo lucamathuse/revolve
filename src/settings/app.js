@@ -3,7 +3,7 @@
 const G = {
   add: 0xE710, delete: 0xE74D, more: 0xE712, chevronDown: 0xE70D, keyboard: 0xE765, mouse: 0xE962,
   settings: 0xE713, info: 0xE946, error: 0xE783, warning: 0xE7BA, back: 0xE72B, forward: 0xE72A,
-  power: 0xE7E8, document: 0xE8A5, edit: 0xE70F, label: 0xE8EC, action: 0xE945, apps: 0xE71D, folder: 0xE8B7,
+  power: 0xE7E8, document: 0xE8A5, edit: 0xE70F, label: 0xE8EC, action: 0xE945, apps: 0xE71D, folder: 0xE8B7, block: 0xF140,
 };
 const MAX_SLICES = 12;
 const MOUSE_BUTTONS = ["middle", "x1", "x2", "back", "forward", "mbutton"];
@@ -868,6 +868,15 @@ function renderGeneral(page) {
         h("span", { class: "card-description" }, `Version ${state.version}`))),
     group("Behavior",
       card({ icon: G.power, header: "Start with Windows", control: toggle(state.autostart, (on) => send({ type: "autostart", on }), "Start with Windows") })),
+    group("Excluded apps",
+      h("div", { class: "card tall" }, glyph(G.block),
+        h("div", { class: "card-text" },
+          h("span", { class: "card-header" }, "Apps where Revolve stays out of the way"),
+          h("span", { class: "card-description" }, "Its buttons and keys work as usual while one of these is in front. One app per line, like game.exe.")),
+        h("div", { class: "card-control" }, textbox((state.model.excluded_apps || []).join("\n"), (v) => {
+          state.model.excluded_apps = v.split("\n").map((a) => a.trim()).filter(Boolean);
+          changed();
+        }, { multiline: true, width: "260px", placeholder: "game.exe", label: "Excluded apps" })))),
     group("Config file",
       card({ icon: G.document, header: "Location", description: state.configPath, control: button("Open", { onclick: () => send({ type: "openConfig" }) }) })));
 }
