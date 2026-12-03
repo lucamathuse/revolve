@@ -460,11 +460,10 @@ function renderRings(page) {
       const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
       if (!step) return;
       e.preventDefault();
-      state.slice = (state.slice + step + ring.slices.length) % ring.slices.length;
-      render();
-      document.getElementById("preview")?.focus();
+      selectSlice(ring, (state.slice + step + ring.slices.length) % ring.slices.length);
     },
   });
+  if (lastPreview) preview.src = lastPreview;
   const previewPane = h("div", { class: "preview-pane" },
     preview,
     h("span", { class: "preview-caption" }, "Click a slice to edit it"),
@@ -592,11 +591,21 @@ function pickFromPreview(e, ring) {
   if (distance < 28 || distance > 128) return;
   const step = (2 * Math.PI) / ring.slices.length;
   const angle = (Math.atan2(dx, -dy) + 2 * Math.PI) % (2 * Math.PI);
-  state.slice = Math.floor((angle + step / 2) / step) % ring.slices.length;
-  render();
+  selectSlice(ring, Math.floor((angle + step / 2) / step) % ring.slices.length);
+}
+
+function selectSlice(ring, index) {
+  if (index === state.slice) return;
+  state.slice = index;
+  closeFlyout();
+  const editor = document.querySelector(".ring-layout")?.lastElementChild;
+  if (!editor) return render();
+  editor.replaceWith(sliceEditor(ring));
+  refreshPreview();
 }
 
 let previewSeq = 0;
+let lastPreview = "";
 
 async function refreshPreview() {
   if (state.page !== "rings" || !state.model || state.problem) return;
@@ -604,7 +613,9 @@ async function refreshPreview() {
   const ring = currentRing();
   const reply = await ask({ type: "preview", ring: JSON.parse(JSON.stringify(ring)), selected: state.slice, scale: window.devicePixelRatio });
   const img = document.getElementById("preview");
-  if (seq === previewSeq && img && reply.png) img.src = reply.png;
+  if (seq !== previewSeq || !reply.png) return;
+  lastPreview = reply.png;
+  if (img) img.src = reply.png;
 }
 
 function openIconPicker(anchor, current, onpick) {
