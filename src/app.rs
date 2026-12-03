@@ -91,9 +91,9 @@ thread_local! {
 pub fn run() -> Result<()> {
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-        let _instance_lock = CreateMutexW(None, true, w!("Local\\ringmenu.instance"));
+        let _instance_lock = CreateMutexW(None, true, w!("Local\\Revolve.instance"));
         if GetLastError() == ERROR_ALREADY_EXISTS {
-            fail("ringmenu is already running. You'll find it in the notification area.");
+            fail("Revolve is already running. You'll find it in the notification area.");
             return Ok(());
         }
         let Some(fonts) = fonts::load() else {
@@ -107,7 +107,7 @@ pub fn run() -> Result<()> {
         let config = match config::parse(&config_text) {
             Ok(config) => config,
             Err(error) => {
-                fail(&format!("Your config has a problem, so ringmenu can't start:\n\n{error}\n\n{}", config_path.display()));
+                fail(&format!("Your config has a problem, so Revolve can't start:\n\n{error}\n\n{}", config_path.display()));
                 actions::launch(&config_path.to_string_lossy(), "");
                 return Ok(());
             }
@@ -119,14 +119,14 @@ pub fn run() -> Result<()> {
             lpfnWndProc: Some(window_proc),
             hInstance: instance.into(),
             hCursor: LoadCursorW(None, IDC_ARROW)?,
-            lpszClassName: w!("ringmenu.ring"),
+            lpszClassName: w!("Revolve.ring"),
             ..Default::default()
         };
         RegisterClassExW(&class);
         let hwnd = CreateWindowExW(
             WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
-            w!("ringmenu.ring"),
-            w!("ringmenu"),
+            w!("Revolve.ring"),
+            w!("Revolve"),
             WS_POPUP,
             0,
             0,
@@ -480,7 +480,7 @@ impl App {
                 hook::set_triggers(config.triggers.clone());
                 self.config = config;
             }
-            Err(error) => self.tray.notify("ringmenu couldn't read your config", &format!("{error}. The previous settings stay active.")),
+            Err(error) => self.tray.notify("Revolve couldn't read your config", &format!("{error}. The previous settings stay active.")),
         }
     }
 
@@ -523,7 +523,7 @@ fn open_settings() {
 
 fn hold_message() -> u32 {
     thread_local! {
-        static ID: u32 = unsafe { RegisterWindowMessageW(w!("ringmenu.hold")) };
+        static ID: u32 = unsafe { RegisterWindowMessageW(w!("Revolve.hold")) };
     }
     ID.with(|id| *id)
 }
@@ -600,6 +600,6 @@ fn elapsed_ms(since: i64) -> f64 {
 fn fail(message: &str) {
     let text = HSTRING::from(message);
     unsafe {
-        MessageBoxW(None, PCWSTR(text.as_ptr()), w!("ringmenu"), MB_OK | MB_ICONWARNING);
+        MessageBoxW(None, PCWSTR(text.as_ptr()), w!("Revolve"), MB_OK | MB_ICONWARNING);
     }
 }

@@ -38,7 +38,7 @@ thread_local! {
 pub fn run() -> Result<()> {
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-        if let Ok(existing) = FindWindowW(w!("ringmenu.settings"), None) {
+        if let Ok(existing) = FindWindowW(w!("Revolve.settings"), None) {
             let _ = ShowWindow(existing, SW_RESTORE);
             let _ = SetForegroundWindow(existing);
             return Ok(());
@@ -54,7 +54,7 @@ pub fn run() -> Result<()> {
             hIcon: tray::window_icon(32),
             hIconSm: tray::window_icon(16),
             hbrBackground: HBRUSH(GetStockObject(BLACK_BRUSH).0),
-            lpszClassName: w!("ringmenu.settings"),
+            lpszClassName: w!("Revolve.settings"),
             ..Default::default()
         };
         RegisterClassExW(&class);
@@ -62,8 +62,8 @@ pub fn run() -> Result<()> {
         let (x, y, width, height) = initial_rect();
         let hwnd = CreateWindowExW(
             WINDOW_EX_STYLE(0),
-            w!("ringmenu.settings"),
-            w!("ringmenu settings"),
+            w!("Revolve.settings"),
+            w!("Revolve Settings"),
             WS_OVERLAPPEDWINDOW,
             x,
             y,
@@ -81,7 +81,7 @@ pub fn run() -> Result<()> {
             let text = HSTRING::from(format!(
                 "The settings window needs the Microsoft Edge WebView2 Runtime, which comes with Windows 11.\n\n{error:?}"
             ));
-            MessageBoxW(Some(hwnd), PCWSTR(text.as_ptr()), w!("ringmenu"), MB_OK | MB_ICONWARNING);
+            MessageBoxW(Some(hwnd), PCWSTR(text.as_ptr()), w!("Revolve"), MB_OK | MB_ICONWARNING);
             let _ = DestroyWindow(hwnd);
         }
 
@@ -101,7 +101,7 @@ pub fn run() -> Result<()> {
 }
 
 fn attach_webview(hwnd: HWND) -> std::result::Result<(), webview2_com::Error> {
-    let data_folder = std::env::var("LOCALAPPDATA").map(|d| format!("{d}\\ringmenu\\WebView2")).unwrap_or_default();
+    let data_folder = std::env::var("LOCALAPPDATA").map(|d| format!("{d}\\Revolve\\WebView2")).unwrap_or_default();
     let (tx, rx) = std::sync::mpsc::channel();
     CreateCoreWebView2EnvironmentCompletedHandler::wait_for_async_operation(
         Box::new(move |handler| unsafe {

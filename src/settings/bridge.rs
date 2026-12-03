@@ -62,6 +62,11 @@ impl Bridge {
     pub fn new(hwnd: HWND) -> Self {
         let path = config::path();
         config::ensure_exists(&path);
+        unsafe {
+            if RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN_KEY, w!("ringmenu")).is_ok() {
+                set_autostart(true);
+            }
+        }
         Bridge { hwnd, path, fonts: fonts::load(), holding: false }
     }
 
@@ -208,8 +213,8 @@ impl Bridge {
     fn hold(&mut self, on: bool) {
         self.holding = on;
         unsafe {
-            if let Ok(ring) = FindWindowW(w!("ringmenu.ring"), None) {
-                let message = RegisterWindowMessageW(w!("ringmenu.hold"));
+            if let Ok(ring) = FindWindowW(w!("Revolve.ring"), None) {
+                let message = RegisterWindowMessageW(w!("Revolve.hold"));
                 let _ = PostMessageW(Some(ring), message, WPARAM(on as usize), LPARAM(0));
             }
         }
@@ -236,7 +241,7 @@ fn theme_json() -> serde_json::Value {
 
 fn autostart_enabled() -> bool {
     unsafe {
-        RegGetValueW(HKEY_CURRENT_USER, RUN_KEY, w!("ringmenu"), RRF_RT_REG_SZ, None, None, None).is_ok()
+        RegGetValueW(HKEY_CURRENT_USER, RUN_KEY, w!("Revolve"), RRF_RT_REG_SZ, None, None, None).is_ok()
     }
 }
 
@@ -246,9 +251,9 @@ fn set_autostart(on: bool) {
             let Ok(exe) = std::env::current_exe() else { return };
             let command = HSTRING::from(format!("\"{}\"", exe.display()));
             let bytes = std::slice::from_raw_parts(command.as_ptr().cast::<u8>(), (command.len() + 1) * 2);
-            let _ = RegSetKeyValueW(HKEY_CURRENT_USER, RUN_KEY, w!("ringmenu"), REG_SZ.0, Some(bytes.as_ptr().cast()), bytes.len() as u32);
+            let _ = RegSetKeyValueW(HKEY_CURRENT_USER, RUN_KEY, w!("Revolve"), REG_SZ.0, Some(bytes.as_ptr().cast()), bytes.len() as u32);
         } else {
-            let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN_KEY, w!("ringmenu"));
+            let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN_KEY, w!("Revolve"));
         }
     }
 }

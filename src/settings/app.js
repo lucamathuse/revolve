@@ -342,8 +342,7 @@ window.addEventListener("contextmenu", (e) => { if (!e.target.closest("input, te
 const PAGES = [
   { id: "rings", label: "Rings", icon: null },
   { id: "triggers", label: "Triggers", icon: G.mouse },
-  { id: "general", label: "General", icon: G.settings },
-  { id: "about", label: "About", icon: G.info },
+  { id: "general", label: "General", icon: G.settings, footer: true },
 ];
 
 function ringSymbol(size = 16) {
@@ -360,9 +359,8 @@ function ringSymbol(size = 16) {
 function renderNav() {
   const nav = document.getElementById("nav");
   nav.replaceChildren(
-    h("div", { class: "app-title" }, ringSymbol(16), "ringmenu"),
     ...PAGES.map((p) => h("button", {
-      class: `nav-item${state.page === p.id ? " selected" : ""}`,
+      class: `nav-item${state.page === p.id ? " selected" : ""}${p.footer ? " nav-footer" : ""}`,
       "aria-current": state.page === p.id ? "page" : false,
       onclick: () => { state.page = p.id; renderNav(); render(); },
     }, p.icon ? glyph(p.icon) : ringSymbol(16), p.label)));
@@ -376,7 +374,7 @@ function render() {
   if (state.problem) {
     page.append(h("h1", null, "Settings"), problemBar());
   } else {
-    ({ rings: renderRings, triggers: renderTriggers, general: renderGeneral, about: renderAbout })[state.page](page);
+    ({ rings: renderRings, triggers: renderTriggers, general: renderGeneral })[state.page](page);
   }
   content.replaceChildren(page);
   content.scrollTop = scroll;
@@ -433,7 +431,7 @@ function renderRings(page) {
   const rings = state.model.rings;
   page.append(h("h1", null, "Rings"));
 
-  page.append(h("div", { class: "stack" },
+  page.append(group("Ring",
     card({
       iconElement: ringSymbol(20),
       header: "Ring",
@@ -448,6 +446,7 @@ function renderRings(page) {
       ],
     }),
     ...appCards(ring)));
+  page.append(h("h2", null, "Slices"));
 
   const preview = h("img", {
     class: "preview",
@@ -477,17 +476,17 @@ function appCards(ring) {
   const others = state.model.rings.filter((r) => r !== ring);
   if (!others.length) return [];
   const fallback = (others.find((r) => r.name === "default") || others[0]).name;
+  const instead = combo(others.map((r) => ({ value: r.name, label: r.name })), ring.replaces || fallback, (v) => { ring.replaces = v; changed(); }, { width: "200px", label: "Instead of" });
+  instead.disabled = !(ring.apps || []).length;
   const apps = textbox((ring.apps || []).join(", "), (v) => {
     ring.apps = v.split(",").map((a) => a.trim()).filter(Boolean);
     if (ring.apps.length && !others.some((r) => r.name === ring.replaces)) ring.replaces = fallback;
+    instead.disabled = !ring.apps.length;
     changed();
   }, { placeholder: "chrome.exe, msedge.exe", width: "220px", label: "Apps" });
   return [
     card({ icon: G.apps, header: "Use in these apps", description: "Opens instead of another ring while one of them is in front", control: apps }),
-    card({
-      header: "Instead of",
-      control: combo(others.map((r) => ({ value: r.name, label: r.name })), ring.replaces || fallback, (v) => { ring.replaces = v; changed(); }, { width: "200px", label: "Instead of" }),
-    }),
+    card({ header: "Instead of", control: instead }),
   ];
 }
 
@@ -767,9 +766,9 @@ function triggerExpander(trigger, index, triggers, rings) {
   const header = h("div", { class: "card clickable", role: "button", tabindex: "0", "aria-expanded": String(expanded) },
     glyph(isMouse ? G.mouse : G.keyboard),
     h("div", { class: "card-text" },
-      h("span", { class: "card-header" }, keycaps(triggerInput(trigger))),
-      h("span", { class: "card-description" }, `Opens "${ringName}"${isMouse ? `, ${tapText}` : ""}`)),
-    h("div", { class: "card-control" }, glyph(G.chevronDown, "chevron")));
+      h("span", { class: "card-header" }, `Opens "${ringName}"`),
+      h("span", { class: "card-description" }, isMouse ? `Hold the button, ${tapText}` : "Hold the keys or tap them")),
+    h("div", { class: "card-control" }, keycaps(triggerInput(trigger)), glyph(G.chevronDown, "chevron")));
   const flip = () => {
     if (state.expanded.has(index)) state.expanded.delete(index);
     else state.expanded.add(index);
@@ -813,14 +812,19 @@ function triggerExpander(trigger, index, triggers, rings) {
 }
 
 function renderGeneral(page) {
-  page.append(h("h1", null, "General"), h("div", { class: "stack" },
-    card({ icon: G.power, header: "Start with Windows", control: toggle(state.autostart, (on) => send({ type: "autostart", on }), "Start with Windows") }),
-    card({ icon: G.document, header: "Config file", description: state.configPath, control: button("Open", { onclick: () => send({ type: "openConfig" }) }) })));
+  page.append(h("h1", null, "General"),
+    h("div", { class: "card about" }, ringSymbol(40),
+      h("div", { class: "card-text" },
+        h("span", { class: "about-name" }, "Revolve"),
+        h("span", { class: "card-description" }, `Version ${state.version}`))),
+    group("Behavior",
+      card({ icon: G.power, header: "Start with Windows", control: toggle(state.autostart, (on) => send({ type: "autostart", on }), "Start with Windows") })),
+    group("Config file",
+      card({ icon: G.document, header: "Location", description: state.configPath, control: button("Open", { onclick: () => send({ type: "openConfig" }) }) })));
 }
 
-function renderAbout(page) {
-  page.append(h("h1", null, "About"), h("div", { class: "stack" },
-    card({ iconElement: ringSymbol(20), header: "ringmenu", description: `Version ${state.version}` })));
+function group(title, ...cards) {
+  return h("section", { class: "group" }, h("h2", null, title), h("div", { class: "stack" }, cards));
 }
 
 send({ type: "ready" });

@@ -133,7 +133,7 @@ mod tests {
     fn png_icon_is_fitted_and_swapped() {
         let mut source = tiny_skia::Pixmap::new(64, 32).unwrap();
         source.fill(tiny_skia::Color::from_rgba8(255, 0, 0, 255));
-        let path = std::env::temp_dir().join("ringmenu-icon-test.png");
+        let path = std::env::temp_dir().join("revolve-icon-test.png");
         source.save_png(&path).unwrap();
         let icon = super::load(path.to_str().unwrap(), 20).unwrap();
         assert_eq!((icon.width(), icon.height()), (20, 20));

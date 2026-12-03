@@ -72,7 +72,7 @@ impl Tray {
             let _ = SetMenuDefaultItem(menu, CMD_SETTINGS as u32, 0);
             let _ = AppendMenuW(menu, pause_flags, CMD_PAUSE, w!("Pause"));
             let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
-            let _ = AppendMenuW(menu, MF_STRING, CMD_QUIT, w!("Quit ringmenu"));
+            let _ = AppendMenuW(menu, MF_STRING, CMD_QUIT, w!("Quit Revolve"));
 
             let _ = SetForegroundWindow(self.hwnd);
             let picked = TrackPopupMenuEx(menu, (TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_BOTTOMALIGN).0, x, y, self.hwnd, None);
@@ -97,7 +97,7 @@ impl Tray {
             hIcon: self.icon,
             ..Default::default()
         };
-        copy_wide(&mut data.szTip, if self.paused { "ringmenu (paused)" } else { "ringmenu" });
+        copy_wide(&mut data.szTip, if self.paused { "Revolve (paused)" } else { "Revolve" });
         data
     }
 }

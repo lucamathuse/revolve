@@ -4,8 +4,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-const DEFAULT_CONFIG: &str = r#"# ringmenu configuration
-# Save this file and ringmenu picks up your changes straight away.
+const DEFAULT_CONFIG: &str = r#"# Revolve configuration
+# Save this file and Revolve picks up your changes straight away.
 
 # What opens a ring.
 #   mouse = "X2"              a mouse button: Middle, X1 or X2, optionally with modifiers ("Ctrl+Middle")
@@ -157,8 +157,8 @@ pub struct FileSlice {
     pub ring: Option<String>,
 }
 
-const WRITTEN_HEADER: &str = "# ringmenu configuration, written by ringmenu settings.
-# You can still edit it by hand; ringmenu picks up changes when you save.
+const WRITTEN_HEADER: &str = "# Revolve configuration, written by Revolve Settings.
+# You can still edit it by hand; Revolve picks up changes when you save.
 
 ";
 
@@ -179,7 +179,7 @@ pub fn path() -> PathBuf {
         }
     }
     let appdata = std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
-    appdata.join("ringmenu").join("config.toml")
+    appdata.join("Revolve").join("config.toml")
 }
 
 pub fn ensure_exists(path: &Path) {
@@ -187,7 +187,10 @@ pub fn ensure_exists(path: &Path) {
         if let Some(folder) = path.parent() {
             let _ = std::fs::create_dir_all(folder);
         }
-        let _ = std::fs::write(path, DEFAULT_CONFIG);
+        let old = std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join("ringmenu").join("config.toml"));
+        if !old.is_some_and(|old| std::fs::copy(old, path).is_ok()) {
+            let _ = std::fs::write(path, DEFAULT_CONFIG);
+        }
     }
 }
 

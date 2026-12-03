@@ -121,16 +121,6 @@ nav {
   gap: 4px;
 }
 
-.app-title {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  height: 48px;
-  padding: 0 16px;
-  margin-bottom: 4px;
-  font-size: 12px;
-  color: var(--text2);
-}
 
 .nav-item {
   position: relative;
@@ -496,3 +486,20 @@ textarea.textbox:focus { padding-bottom: 5px; }
   background-clip: content-box;
 }
 ::-webkit-scrollbar-thumb:hover { border-width: 4px; }
+
+.nav-footer { margin-top: auto; }
+.group { margin-top: 28px; }
+.group > h2, .page > h2 { margin: 0 0 8px 2px; }
+.page > h2 { margin-top: 28px; }
+.card.about { min-height: 88px; gap: 20px; }
+.card.about svg { color: var(--accent-text); flex: none; }
+.about-name { display: block; font: 600 20px/28px "Segoe UI Variable Display", "Segoe UI", sans-serif; }
+.card-control .keycap {
+  background: var(--accent-fill);
+  color: var(--on-accent);
+  border: 0;
+  font-weight: 600;
+  height: 30px;
+  min-width: 36px;
+  padding: 0 10px;
+}
