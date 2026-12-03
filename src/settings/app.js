@@ -510,6 +510,20 @@ function renderRings(page) {
   refreshPreview();
 }
 
+function runningAppsButton(onpick) {
+  const el = button("Running apps", { icon: G.add, title: "Add one of the apps that are open right now" });
+  el.addEventListener("click", async () => {
+    const reply = await ask({ type: "runningApps" });
+    const short = (title) => (title.length > 40 ? `${title.slice(0, 39)}…` : title);
+    const items = reply.apps.map((app) => ({
+      label: app.title ? `${app.name} · ${short(app.title)}` : app.name,
+      run: () => onpick(app.name),
+    }));
+    openMenu(el, items.length ? items : [{ label: "No open apps found", disabled: true, run: () => {} }], 280);
+  });
+  return el;
+}
+
 function appCards(ring) {
   const others = state.model.rings.filter((r) => r !== ring);
   if (!others.length) return [];
@@ -522,8 +536,15 @@ function appCards(ring) {
     instead.disabled = !ring.apps.length;
     changed();
   }, { placeholder: "chrome.exe, msedge.exe", width: "220px", label: "Apps" });
+  const pick = runningAppsButton((name) => {
+    ring.apps = [...new Set([...(ring.apps || []), name])];
+    apps.value = ring.apps.join(", ");
+    if (!others.some((r) => r.name === ring.replaces)) ring.replaces = fallback;
+    instead.disabled = false;
+    changed();
+  });
   return [
-    card({ icon: G.apps, header: "Use in these apps", description: "Opens instead of another ring while one of them is in front", control: apps }),
+    card({ icon: G.apps, header: "Use in these apps", description: "Opens instead of another ring while one of them is in front", control: [apps, pick] }),
     card({ header: "Instead of", control: instead }),
   ];
 }
@@ -861,6 +882,10 @@ function triggerExpander(trigger, index, triggers, rings) {
 }
 
 function renderGeneral(page) {
+  const excludedBox = textbox((state.model.excluded_apps || []).join("\n"), (v) => {
+    state.model.excluded_apps = v.split("\n").map((a) => a.trim()).filter(Boolean);
+    changed();
+  }, { multiline: true, width: "260px", placeholder: "game.exe", label: "Excluded apps" });
   page.append(h("h1", null, "General"),
     h("div", { class: "card about" }, ringSymbol(40),
       h("div", { class: "card-text" },
@@ -873,10 +898,11 @@ function renderGeneral(page) {
         h("div", { class: "card-text" },
           h("span", { class: "card-header" }, "Apps where Revolve stays out of the way"),
           h("span", { class: "card-description" }, "Its buttons and keys work as usual while one of these is in front. One app per line, like game.exe.")),
-        h("div", { class: "card-control" }, textbox((state.model.excluded_apps || []).join("\n"), (v) => {
-          state.model.excluded_apps = v.split("\n").map((a) => a.trim()).filter(Boolean);
+        h("div", { class: "card-control column" }, excludedBox, runningAppsButton((name) => {
+          state.model.excluded_apps = [...new Set([...(state.model.excluded_apps || []), name])];
+          excludedBox.value = state.model.excluded_apps.join("\n");
           changed();
-        }, { multiline: true, width: "260px", placeholder: "game.exe", label: "Excluded apps" })))),
+        })))),
     group("Config file",
       card({ icon: G.document, header: "Location", description: state.configPath, control: button("Open", { onclick: () => send({ type: "openConfig" }) }) })));
 }

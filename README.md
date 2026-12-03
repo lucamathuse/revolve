@@ -59,8 +59,8 @@ The settings window lives in the tray menu and is modelled on the Windows 11 Set
 
 - edit rings with a live preview, drawn by the same code that draws the real ring (click a slice in the preview to select it)
 - add, remove, reorder and rename slices and rings
-- search the Segoe Fluent icon set for an icon, or use a PNG, an ICO or the icon of any program
-- tie a ring to specific apps
+- search the Segoe Fluent icon set for an icon, or use a PNG, an ICO, the icon of any program or the icon of a shortcut
+- tie a ring to specific apps, or pick them from the apps that are open right now
 - record a trigger or shortcut by pressing it instead of typing it out
 - turn on Start with Windows
 
@@ -164,17 +164,14 @@ Working today:
 - [x] Shortcut, text, launch, command and window actions
 - [x] Sub-rings with Back in the centre
 - [x] Per-app rings
-- [x] Icons from PNG, ICO, EXE and DLL files
+- [x] Icons from PNG, ICO, EXE and DLL files and from shortcuts
 - [x] Several triggers, each with its own ring
 - [x] Accent colour, dark and light mode, open animation
 - [x] Screen edge handling and per-monitor DPI
 - [x] Settings window with live preview, icon picker and trigger recording
 - [x] Config that reloads on save, portable mode, start with Windows
 - [x] Excluded apps, where Revolve's buttons and keys work as usual
-
-Next up:
-
-- [ ] Icons taken from a shortcut (.lnk), and picking a ring's apps from the ones that are running
+- [x] Picking apps for a ring or the excluded list from the ones that are running
 
 For the first public release:
 

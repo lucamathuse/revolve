@@ -542,3 +542,5 @@ textarea.textbox:focus { padding-bottom: 5px; }
 .card.tall { align-items: flex-start; }
 .card.tall > .glyph { margin-top: 2px; }
 .card.tall textarea { height: 104px; resize: vertical; }
+
+.card-control.column { flex-direction: column; align-items: flex-end; }

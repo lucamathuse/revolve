@@ -1,4 +1,4 @@
-use crate::actions::{self, Action};
+use crate::actions::{self, Action, window};
 use crate::config::{self, FileConfig, FileRing, FileSlice, FileTrigger, Icon, Slice};
 use crate::fonts::{self, Fonts};
 use crate::icons;
@@ -10,12 +10,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::path::PathBuf;
 use windows::Win32::Foundation::*;
+use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
 use windows::Win32::System::Com::*;
 use windows::Win32::System::Registry::*;
 use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
-use windows::core::{HSTRING, PCWSTR, w};
+use windows::core::{BOOL, HSTRING, Interface, PCWSTR, w};
 
 const RUN_KEY: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
 
@@ -33,6 +34,7 @@ enum Request {
     Hold { on: bool },
     Autostart { on: bool },
     OpenConfig,
+    RunningApps { id: u32 },
 }
 
 #[derive(Serialize, Deserialize)]
@@ -92,6 +94,7 @@ impl Bridge {
                 set_autostart(on);
                 json!({ "type": "autostart", "on": autostart_enabled() })
             }
+            Request::RunningApps { id } => json!({ "type": "runningApps", "id": id, "apps": running_apps() }),
             Request::OpenConfig => {
                 actions::launch(&self.path.to_string_lossy(), "");
                 return None;
@@ -194,7 +197,7 @@ impl Bridge {
             let dialog: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
             let filters = if icon {
                 [
-                    COMDLG_FILTERSPEC { pszName: w!("Icons and images"), pszSpec: w!("*.png;*.ico;*.exe;*.dll") },
+                    COMDLG_FILTERSPEC { pszName: w!("Icons and images"), pszSpec: w!("*.png;*.ico;*.exe;*.dll;*.lnk") },
                     COMDLG_FILTERSPEC { pszName: w!("All files"), pszSpec: w!("*.*") },
                 ]
             } else {
@@ -204,13 +207,20 @@ impl Bridge {
                 ]
             };
             dialog.SetFileTypes(&filters).ok()?;
+            if icon {
+                let options = dialog.GetOptions().ok()?;
+                dialog.SetOptions(options | FOS_NODEREFERENCELINKS).ok()?;
+            }
             dialog.SetTitle(if icon { w!("Choose an icon") } else { w!("Choose what this slice opens") }).ok()?;
             dialog.Show(Some(self.hwnd)).ok()?;
             let item = dialog.GetResult().ok()?;
             let name = item.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
             let path = name.to_string().ok();
             CoTaskMemFree(Some(name.0 as *const _));
-            path
+            match path {
+                Some(path) if icon && path.to_ascii_lowercase().ends_with(".lnk") => shortcut_icon(&path).or(Some(path)),
+                path => path,
+            }
         }
     }
 
@@ -223,6 +233,61 @@ impl Bridge {
             }
         }
     }
+}
+
+fn shortcut_icon(path: &str) -> Option<String> {
+    let text = |buffer: &[u16]| String::from_utf16_lossy(&buffer[..buffer.iter().position(|&c| c == 0).unwrap_or(0)]);
+    unsafe {
+        let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).ok()?;
+        link.cast::<IPersistFile>().ok()?.Load(&HSTRING::from(path), STGM_READ).ok()?;
+        let mut buffer = [0u16; 1024];
+        let mut index = 0;
+        link.GetIconLocation(&mut buffer, &mut index).ok()?;
+        let mut location = text(&buffer);
+        if location.is_empty() {
+            buffer = [0u16; 1024];
+            link.GetPath(&mut buffer, std::ptr::null_mut(), SLGP_RAWPATH.0 as u32).ok()?;
+            location = text(&buffer);
+            index = 0;
+        }
+        match (location.is_empty(), index) {
+            (true, _) => None,
+            (false, 0) => Some(location),
+            (false, index) => Some(format!("{location},{index}")),
+        }
+    }
+}
+
+fn running_apps() -> Vec<serde_json::Value> {
+    unsafe extern "system" fn collect(hwnd: HWND, list: LPARAM) -> BOOL {
+        unsafe {
+            let list = &mut *(list.0 as *mut Vec<(String, String)>);
+            let tool = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW.0 != 0;
+            let mut cloaked = 0u32;
+            let _ = DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, (&mut cloaked as *mut u32).cast(), 4);
+            let owned = GetWindow(hwnd, GW_OWNER).is_ok_and(|owner| !owner.is_invalid());
+            if !IsWindowVisible(hwnd).as_bool() || tool || cloaked != 0 || owned {
+                return BOOL(1);
+            }
+            let mut title = [0u16; 256];
+            let len = GetWindowTextW(hwnd, &mut title) as usize;
+            let mut pid = 0;
+            GetWindowThreadProcessId(hwnd, Some(&mut pid));
+            if let (true, Some(name)) = (len > 0, window::process_name(pid)) {
+                list.push((name, String::from_utf16_lossy(&title[..len])));
+            }
+        }
+        BOOL(1)
+    }
+    let mut found: Vec<(String, String)> = Vec::new();
+    unsafe {
+        let _ = EnumWindows(Some(collect), LPARAM(&mut found as *mut _ as isize));
+    }
+    let own = std::env::current_exe().ok().and_then(|p| Some(p.file_name()?.to_string_lossy().to_lowercase()));
+    found.retain(|(name, _)| Some(name) != own.as_ref() && name != "applicationframehost.exe" && name != "explorer.exe");
+    found.sort_by(|a, b| a.0.cmp(&b.0));
+    found.dedup_by(|a, b| a.0 == b.0);
+    found.into_iter().map(|(name, title)| json!({ "name": name, "title": title })).collect()
 }
 
 fn theme_json() -> serde_json::Value {
