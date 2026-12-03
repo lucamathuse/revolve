@@ -186,9 +186,13 @@ function card({ icon, header, description, control, iconElement }) {
     control && h("div", { class: "card-control" }, control));
 }
 
-function keycaps(text) {
-  const parts = (text || "").split("+").map((p) => p.trim()).filter(Boolean);
-  return h("span", { class: "keys" }, parts.length ? parts.map((p) => h("span", { class: "keycap" }, p)) : h("span", { class: "card-description" }, "Not set"));
+function keycaps(text, extra = "") {
+  const chords = (text || "").trim().split(/\s+/).filter(Boolean);
+  if (!chords.length) return h("span", { class: "keys" }, h("span", { class: "card-description" }, "Not set"));
+  return h("span", { class: `keys${extra}` }, chords.flatMap((chord, i) => [
+    i > 0 && h("span", { class: "keys-then" }, "then"),
+    ...chord.split("+").map((p) => p.trim()).filter(Boolean).map((p) => h("span", { class: "keycap" }, p)),
+  ]));
 }
 
 let openFlyout = null;
@@ -267,8 +271,6 @@ function dialog({ title, body, primary, check }) {
   });
 }
 
-let recording = false;
-
 function keyName(code) {
   if (/^Key[A-Z]$/.test(code)) return code.slice(3);
   if (/^Digit\d$/.test(code)) return code.slice(5);
@@ -290,50 +292,86 @@ function modifiersOf(e) {
   return [e.ctrlKey && "Ctrl", e.altKey && "Alt", e.shiftKey && "Shift", e.metaKey && "Win"].filter(Boolean);
 }
 
-function record(recordButton, allowMouse, done) {
-  if (recording) return;
-  recording = true;
-  const original = recordButton.innerHTML;
-  recordButton.classList.add("recording");
-  recordButton.textContent = allowMouse ? "Press keys or a mouse button" : "Press a shortcut";
-  send({ type: "hold", on: true });
+function shortcutDialog({ title, value, allowMouse, check }) {
+  return new Promise((resolve) => {
+    let candidate = null;
+    let partial = false;
+    const preview = h("div", { class: "shortcut-preview" });
+    const problem = h("div", { class: "infobar caution shortcut-problem" });
+    const save = button("Save", { accent: true, onclick: () => finish(candidate) });
+    const show = (text, done) => {
+      partial = !done;
+      preview.replaceChildren(keycaps(text, done ? "" : " pending"));
+      const issue = done && check ? check(text) : null;
+      problem.replaceChildren(...(issue ? [glyph(G.warning), h("div", { class: "infobar-text" }, issue)] : []));
+      problem.hidden = !issue;
+      save.disabled = !done || !!issue;
+      candidate = done && !issue ? text : null;
+    };
 
-  const finish = (value) => {
-    window.removeEventListener("keydown", onKey, true);
-    window.removeEventListener("mousedown", onMouse, true);
-    window.removeEventListener("mouseup", stopNavigation, true);
-    window.removeEventListener("blur", cancel);
-    send({ type: "hold", on: false });
-    recording = false;
-    recordButton.classList.remove("recording");
-    recordButton.innerHTML = original;
-    if (value) done(value);
-  };
-  const cancel = () => finish(null);
-  const onKey = (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    if (e.code === "Escape" && !modifiersOf(e).length) return finish(null);
-    const key = keyName(e.code);
-    if (key) finish([...modifiersOf(e), key].join("+"));
-  };
-  const onMouse = (e) => {
-    const name = { 1: "Middle", 3: "X1", 4: "X2" }[e.button];
-    if (allowMouse && name) {
+    const onKey = (e) => {
+      const mods = modifiersOf(e);
+      if (!mods.length && (e.key === "Tab" || e.key === "Enter")) return;
       e.preventDefault();
       e.stopPropagation();
-      return finish([...modifiersOf(e), name].join("+"));
-    }
-    finish(null);
-  };
-  const stopNavigation = (e) => { if (e.button === 3 || e.button === 4) e.preventDefault(); };
+      if (e.code === "Escape" && !mods.length) return finish(null);
+      const key = keyName(e.code);
+      if (key) show([...mods, key].join("+"), true);
+      else if (mods.length) show(mods.join("+"), false);
+    };
+    const onKeyUp = (e) => {
+      if (partial && !modifiersOf(e).length) {
+        show(value, !!value);
+        candidate = null;
+        save.disabled = true;
+      }
+    };
+    const onMouse = (e) => {
+      const name = { 1: "Middle", 3: "X1", 4: "X2" }[e.button];
+      if (!allowMouse || !name) return;
+      e.preventDefault();
+      e.stopPropagation();
+      show([...modifiersOf(e), name].join("+"), true);
+    };
+    const finish = (result) => {
+      window.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("keyup", onKeyUp, true);
+      window.removeEventListener("mousedown", onMouse, true);
+      send({ type: "hold", on: false });
+      smoke.remove();
+      resolve(result);
+    };
 
-  setTimeout(() => {
+    const smoke = h("div", { class: "smoke" },
+      h("div", { class: "dialog shortcut-dialog", role: "dialog", "aria-modal": "true", "aria-label": title },
+        h("div", { class: "dialog-body" },
+          h("h3", null, title),
+          h("p", { class: "dialog-text" }, allowMouse
+            ? "Press a key combination or a mouse button (middle, back or forward) to change this."
+            : "Press a key combination to change this shortcut."),
+          preview,
+          problem),
+        h("div", { class: "dialog-footer" }, save, button("Cancel", { onclick: () => finish(null) }))));
+    document.body.append(smoke);
+    show(value, !!value);
+    candidate = null;
+    save.disabled = true;
+    send({ type: "hold", on: true });
     window.addEventListener("keydown", onKey, true);
+    window.addEventListener("keyup", onKeyUp, true);
     window.addEventListener("mousedown", onMouse, true);
-    window.addEventListener("mouseup", stopNavigation, true);
-    window.addEventListener("blur", cancel);
+    save.focus();
   });
+}
+
+function shortcutControl(value, { title, allowMouse, check, onsave }) {
+  const el = h("button", { class: "shortcut-button", "aria-label": `${title}: ${value || "not set"}. Edit` },
+    keycaps(value), glyph(G.edit));
+  el.addEventListener("click", async () => {
+    const result = await shortcutDialog({ title, value, allowMouse, check });
+    if (result) onsave(result);
+  });
+  return el;
 }
 
 window.addEventListener("mouseup", (e) => { if (e.button === 3 || e.button === 4) e.preventDefault(); });
@@ -529,10 +567,10 @@ function sliceEditor(ring) {
   ];
 
   if (kind === "keys") {
-    const input = textbox(slice.keys, (v) => { slice.keys = v; changed(); }, { placeholder: "Ctrl+Shift+T", width: "160px", label: "Shortcut" });
-    const recordButton = button("Record", { icon: G.keyboard });
-    recordButton.addEventListener("click", () => record(recordButton, false, (value) => { slice.keys = value; input.value = value; changed(); }));
-    cards.push(card({ header: "Shortcut", control: [input, recordButton] }));
+    cards.push(card({ header: "Shortcut", control: shortcutControl(slice.keys, {
+      title: "Shortcut",
+      onsave: (value) => { slice.keys = value; changed(); refreshSliceEditor(ring); },
+    }) }));
   } else if (kind === "text") {
     cards.push(card({ header: "Text to type", control: textbox(slice.text, (v) => { slice.text = v; changed(); }, { multiline: true, width: "260px", label: "Text to type" }) }));
   } else if (kind === "launch") {
@@ -591,6 +629,10 @@ function pickFromPreview(e, ring) {
   const step = (2 * Math.PI) / ring.slices.length;
   const angle = (Math.atan2(dx, -dy) + 2 * Math.PI) % (2 * Math.PI);
   selectSlice(ring, Math.floor((angle + step / 2) / step) % ring.slices.length);
+}
+
+function refreshSliceEditor(ring) {
+  document.querySelector(".ring-layout")?.lastElementChild?.replaceWith(sliceEditor(ring));
 }
 
 function selectSlice(ring, index) {
@@ -757,6 +799,13 @@ function renderTriggers(page) {
   })));
 }
 
+function triggerProblem(text) {
+  const parts = text.split("+");
+  const key = parts.pop();
+  if (parts.length || /^(F1[3-9]|F2[0-4]|Middle|X1|X2)$/i.test(key)) return null;
+  return `${key} on its own would stop working everywhere else. Add Ctrl, Alt, Shift or Win, or use F13 to F24.`;
+}
+
 function triggerExpander(trigger, index, triggers, rings) {
   const isMouse = !!trigger.mouse;
   const ringName = trigger.ring || "default";
@@ -777,13 +826,13 @@ function triggerExpander(trigger, index, triggers, rings) {
   header.addEventListener("click", flip);
   header.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); flip(); } });
 
-  const input = textbox(triggerInput(trigger), (v) => { setTriggerInput(trigger, v); changed(); }, { width: "180px", label: "Button or shortcut" });
-  input.addEventListener("change", render);
-  const recordButton = button("Record", { icon: isMouse ? G.mouse : G.keyboard });
-  recordButton.addEventListener("click", () => record(recordButton, true, (value) => { setTriggerInput(trigger, value); changed(); render(); }));
-
   const rows = [
-    card({ header: "Button or shortcut", control: [input, recordButton] }),
+    card({ header: "Button or shortcut", control: shortcutControl(triggerInput(trigger), {
+      title: "Button or shortcut",
+      allowMouse: true,
+      check: triggerProblem,
+      onsave: (value) => { setTriggerInput(trigger, value); changed(); render(); },
+    }) }),
     card({ header: "Opens", control: combo(rings.map((r) => ({ value: r.name, label: r.name })), ringName, (v) => { trigger.ring = v; changed(); render(); }, { width: "200px", label: "Ring" }) }),
   ];
   if (isMouse) {

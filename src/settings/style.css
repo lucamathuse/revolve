@@ -225,7 +225,7 @@ h2 {
 }
 .button:hover { background: var(--control-hover); }
 .button:active { background: var(--control-pressed); color: var(--text2); }
-.button:disabled { background: var(--control-disabled); color: var(--text-disabled); }
+.button:disabled, .button.accent:disabled { background: var(--control-disabled); color: var(--text-disabled); border-color: transparent; }
 .button .glyph { font-size: 14px; }
 .button.accent {
   background: var(--accent-fill);
@@ -235,10 +235,6 @@ h2 {
 }
 .button.accent:hover { background: color-mix(in srgb, var(--accent-fill) 90%, transparent); }
 .button.accent:active { background: color-mix(in srgb, var(--accent-fill) 80%, transparent); color: color-mix(in srgb, var(--on-accent) 70%, transparent); }
-.button.recording {
-  border: 1px solid var(--accent-fill);
-  color: var(--accent-text);
-}
 
 .icon-button {
   width: 32px;
@@ -503,3 +499,42 @@ textarea.textbox:focus { padding-bottom: 5px; }
   min-width: 36px;
   padding: 0 10px;
 }
+
+.shortcut-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px 4px 4px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text1);
+  font: inherit;
+}
+.shortcut-button:hover { background: var(--subtle-hover); }
+.shortcut-button:active { background: var(--subtle-pressed); }
+.shortcut-button .keycap, .shortcut-preview .keycap {
+  background: var(--accent-fill);
+  color: var(--on-accent);
+  border: 0;
+  font-weight: 600;
+  height: 30px;
+  min-width: 36px;
+  padding: 0 10px;
+}
+.keys-then { align-self: center; color: var(--text2); font-size: 12px; margin: 0 4px; }
+.shortcut-dialog { width: 440px; }
+.dialog-text { margin: 0 0 16px; color: var(--text2); }
+.shortcut-preview {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 88px;
+  border-radius: 4px;
+  background: var(--card);
+  border: 1px solid var(--card-stroke);
+}
+.shortcut-preview .keycap { height: 40px; min-width: 48px; font-size: 16px; padding: 0 14px; }
+.shortcut-preview .pending .keycap { opacity: 0.6; }
+.shortcut-problem { margin-top: 12px; }
+.shortcut-problem[hidden] { display: none; }
