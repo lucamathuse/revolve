@@ -30,6 +30,7 @@ const SHOW_DELAY_MS: f64 = 150.0;
 const TAP_MS: f64 = 300.0;
 const FLICK_MS: f64 = 400.0;
 const NIN_SELECT: u32 = WM_USER;
+const NIN_BALLOONUSERCLICK: u32 = WM_USER + 5;
 const MAX_DEPTH: usize = 8;
 
 struct App {
@@ -102,7 +103,7 @@ pub fn run() -> Result<()> {
         };
 
         let config_path = config::path();
-        config::ensure_exists(&config_path);
+        let first_start = config::ensure_exists(&config_path);
         let config_text = std::fs::read_to_string(&config_path).unwrap_or_default();
         let config = match config::parse(&config_text) {
             Ok(config) => config,
@@ -142,6 +143,9 @@ pub fn run() -> Result<()> {
         hook::set_excluded(config.excluded_apps.clone());
         hook::start(hwnd);
         let tray = Tray::new(hwnd);
+        if first_start {
+            tray.welcome();
+        }
         let watch = config_path.parent().and_then(|folder| {
             FindFirstChangeNotificationW(&HSTRING::from(folder), false, FILE_NOTIFY_CHANGE_LAST_WRITE | FILE_NOTIFY_CHANGE_FILE_NAME).ok()
         });
@@ -203,7 +207,7 @@ extern "system" fn window_proc(hwnd: HWND, message: u32, wparam: WPARAM, lparam:
         MSG_CANCEL => with_app(App::close),
         MSG_TRAY => {
             let event = (lparam.0 & 0xFFFF) as u32;
-            if event == NIN_SELECT {
+            if event == NIN_SELECT || event == NIN_BALLOONUSERCLICK {
                 open_settings();
             } else if event == WM_CONTEXTMENU {
                 let (x, y) = ((wparam.0 & 0xFFFF) as i16 as i32, ((wparam.0 >> 16) & 0xFFFF) as i16 as i32);

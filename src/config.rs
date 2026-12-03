@@ -188,16 +188,18 @@ pub fn path() -> PathBuf {
     appdata.join("Revolve").join("config.toml")
 }
 
-pub fn ensure_exists(path: &Path) {
-    if !path.exists() {
-        if let Some(folder) = path.parent() {
-            let _ = std::fs::create_dir_all(folder);
-        }
-        let old = std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join("ringmenu").join("config.toml"));
-        if !old.is_some_and(|old| std::fs::copy(old, path).is_ok()) {
-            let _ = std::fs::write(path, DEFAULT_CONFIG);
-        }
+pub fn ensure_exists(path: &Path) -> bool {
+    if path.exists() {
+        return false;
     }
+    if let Some(folder) = path.parent() {
+        let _ = std::fs::create_dir_all(folder);
+    }
+    let old = std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join("ringmenu").join("config.toml"));
+    if old.is_some_and(|old| std::fs::copy(old, path).is_ok()) {
+        return false;
+    }
+    std::fs::write(path, DEFAULT_CONFIG).is_ok()
 }
 
 pub fn parse(text: &str) -> Result<Config, String> {

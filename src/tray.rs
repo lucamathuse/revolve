@@ -55,10 +55,22 @@ impl Tray {
     }
 
     pub fn notify(&self, title: &str, message: &str) {
+        self.balloon(title, message, NIIF_WARNING);
+    }
+
+    pub fn welcome(&self) {
+        self.balloon(
+            "Revolve is running",
+            "Hold the forward mouse button or press Ctrl+Alt+Space to open the ring. Click here to set it up.",
+            NIIF_NONE,
+        );
+    }
+
+    fn balloon(&self, title: &str, message: &str, flags: NOTIFY_ICON_INFOTIP_FLAGS) {
         let mut data = self.data(NIF_INFO);
         copy_wide(&mut data.szInfoTitle, title);
         copy_wide(&mut data.szInfo, message);
-        data.dwInfoFlags = NIIF_WARNING;
+        data.dwInfoFlags = flags;
         unsafe {
             let _ = Shell_NotifyIconW(NIM_MODIFY, &data);
         }
