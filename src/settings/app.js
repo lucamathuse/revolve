@@ -5,7 +5,7 @@ const G = {
   settings: 0xE713, info: 0xE946, error: 0xE783, warning: 0xE7BA, back: 0xE72B, forward: 0xE72A,
   power: 0xE7E8, document: 0xE8A5, edit: 0xE70F, label: 0xE8EC, action: 0xE945, apps: 0xE71D, folder: 0xE8B7, block: 0xF140,
   reset: 0xE777, clear: 0xE711, swap: 0xE8AB, admin: 0xEA18, view: 0xE890, size: 0xE740, text: 0xE8D2,
-  feedback: 0xED15, log: 0xE9F9,
+  feedback: 0xED15, log: 0xE9F9, rotate: 0xE7AD, link: 0xE8A7,
 };
 const MAX_SLICES = 12;
 const MOUSE_BUTTONS = ["middle", "x1", "x2", "back", "forward", "mbutton"];
@@ -485,7 +485,7 @@ function renderRings(page) {
   const rings = state.model.rings;
   page.append(h("h1", null, "Rings"));
 
-  page.append(group("Ring",
+  page.append(h("div", { class: "stack" },
     card({
       iconElement: ringSymbol(20),
       header: "Ring",
@@ -597,31 +597,32 @@ function sliceEditor(ring) {
     render();
   }));
 
+  const actionCard = card({
+    icon: G.action,
+    header: "Action",
+    control: combo([
+      { value: "none", label: "Nothing yet" },
+      { value: "keys", label: "Press a shortcut" },
+      { value: "text", label: "Type text" },
+      { value: "launch", label: "Open an app, file or website" },
+      { value: "run", label: "Run a command" },
+      { value: "window", label: "Change the window" },
+      { value: "ring", label: "Open another ring" },
+    ], kind, (value) => { setAction(slice, value, ring); changed(); render(); }, { width: "220px", label: "Action" }),
+  });
+  const rows = [];
   const cards = [
     card({ icon: G.label, header: "Label", control: textbox(slice.label, (v) => { slice.label = v; changed(); }, { label: "Label", width: "220px" }) }),
     card({ icon: iconCode, header: "Icon", control: iconButtonEl }),
-    card({
-      icon: G.action,
-      header: "Action",
-      control: combo([
-        { value: "none", label: "Nothing yet" },
-        { value: "keys", label: "Press a shortcut" },
-        { value: "text", label: "Type text" },
-        { value: "launch", label: "Open an app, file or website" },
-        { value: "run", label: "Run a command" },
-        { value: "window", label: "Change the window" },
-        { value: "ring", label: "Open another ring" },
-      ], kind, (value) => { setAction(slice, value, ring); changed(); render(); }, { width: "220px", label: "Action" }),
-    }),
   ];
 
   if (kind === "keys") {
-    cards.push(card({ header: "Shortcut", control: shortcutControl(slice.keys, {
+    rows.push(card({ header: "Shortcut", control: shortcutControl(slice.keys, {
       title: "Shortcut",
       onsave: (value) => { slice.keys = value; changed(); refreshSliceEditor(ring); },
     }) }));
   } else if (kind === "text") {
-    cards.push(card({ header: "Text to type", control: textbox(slice.text, (v) => { slice.text = v; changed(); }, { multiline: true, width: "260px", label: "Text to type" }) }));
+    rows.push(card({ header: "Text to type", control: textbox(slice.text, (v) => { slice.text = v; changed(); }, { multiline: true, width: "260px", label: "Text to type" }) }));
   } else if (kind === "launch") {
     const input = textbox(slice.launch, (v) => { slice.launch = v; changed(); }, { placeholder: "notepad.exe or https://…", width: "200px", label: "What to open" });
     const browse = button("Browse", {
@@ -630,18 +631,18 @@ function sliceEditor(ring) {
         if (reply.path) { slice.launch = reply.path; input.value = reply.path; changed(); }
       },
     });
-    cards.push(card({ header: "Open", control: [input, browse] }));
-    cards.push(card({ header: "Arguments", control: textbox(slice.args, (v) => { slice.args = v; changed(); }, { placeholder: "Optional", width: "200px", label: "Arguments" }) }));
-    cards.push(adminCard(slice, "Windows asks for permission each time, unless Revolve itself runs as administrator"));
+    rows.push(card({ header: "Open", control: [input, browse] }));
+    rows.push(card({ header: "Arguments", control: textbox(slice.args, (v) => { slice.args = v; changed(); }, { placeholder: "Optional", width: "200px", label: "Arguments" }) }));
+    rows.push(adminCard(slice, "Windows asks for permission each time, unless Revolve itself runs as administrator"));
   } else if (kind === "run") {
-    cards.push(card({ header: "Command", control: textbox(slice.run, (v) => { slice.run = v; changed(); }, { placeholder: "git pull", width: "260px", label: "Command" }) }));
-    cards.push(card({ header: "Show the console window", control: toggle(!!slice.console, (on) => { slice.console = on; changed(); }, "Show the console window") }));
-    cards.push(adminCard(slice, "Windows asks for permission each time, unless Revolve itself runs as administrator"));
+    rows.push(card({ header: "Command", control: textbox(slice.run, (v) => { slice.run = v; changed(); }, { placeholder: "git pull", width: "260px", label: "Command" }) }));
+    rows.push(card({ header: "Show the console window", control: toggle(!!slice.console, (on) => { slice.console = on; changed(); }, "Show the console window") }));
+    rows.push(adminCard(slice, "Windows asks for permission each time, unless Revolve itself runs as administrator"));
   } else if (kind === "window") {
-    cards.push(card({ header: "What happens to the window in front", control: combo(WINDOW_ACTIONS, slice.window, (v) => { slice.window = v; changed(); }, { width: "220px", label: "Window action" }) }));
+    rows.push(card({ header: "What happens to the window in front", control: combo(WINDOW_ACTIONS, slice.window, (v) => { slice.window = v; changed(); }, { width: "220px", label: "Window action" }) }));
   } else if (kind === "ring") {
     const others = state.model.rings.filter((r) => r !== ring);
-    cards.push(card({
+    rows.push(card({
       header: "Ring to open",
       description: others.length ? null : "Make another ring first.",
       control: others.length
@@ -650,10 +651,12 @@ function sliceEditor(ring) {
     }));
   }
 
+  cards.push(h("div", { class: `expander${rows.length ? "" : " collapsed"}` }, actionCard, h("div", { class: "expander-content" }, rows)));
+
   cards.push(card({
     icon: G.view,
     header: "Show",
-    description: slice.when ? "When Revolve can't tell, the slice shows anyway. The other slices close the gap while it's hidden." : null,
+    description: slice.when ? "Shows anyway when Revolve can't tell" : null,
     control: combo([
       { value: "", label: "Always" },
       { value: "selection", label: "Only when text is selected" },
@@ -663,6 +666,7 @@ function sliceEditor(ring) {
 
   const count = ring.slices.length;
   cards.push(card({
+    icon: G.rotate,
     header: "Position",
     description: `Slice ${state.slice + 1} of ${count}`,
     control: [
@@ -1065,7 +1069,7 @@ function triggerExpander(trigger, index, triggers, rings) {
   const header = h("div", { class: "card clickable", role: "button", tabindex: "0", "aria-expanded": String(expanded) },
     glyph(isMouse ? G.mouse : G.keyboard),
     h("div", { class: "card-text" },
-      h("span", { class: "card-header" }, `Opens "${ringName}"`),
+      h("span", { class: "card-header" }, `Opens “${ringName}”`),
       h("span", { class: "card-description" }, isMouse ? `Hold the button, ${tapText}` : "Hold the keys or tap them")),
     h("div", { class: "card-control" }, keycaps(triggerInput(trigger)), glyph(G.chevronDown, "chevron")));
   const flip = () => {
@@ -1119,7 +1123,8 @@ function renderGeneral(page) {
     h("div", { class: "card about" }, ringSymbol(40),
       h("div", { class: "card-text" },
         h("span", { class: "about-name" }, "Revolve"),
-        h("span", { class: "card-description" }, `Version ${state.version}${state.elevated ? " · Running as administrator" : ""}`))),
+        h("span", { class: "card-description" }, `Version ${state.version}${state.elevated ? " · Running as administrator" : ""}`)),
+      h("div", { class: "card-control" }, button("GitHub", { icon: G.link, onclick: () => send({ type: "openProject" }) }))),
     group("Behavior",
       card({ icon: G.power, header: "Start with Windows", control: toggle(state.autostart, (on) => send({ type: "autostart", on }), "Start with Windows") }),
       card({

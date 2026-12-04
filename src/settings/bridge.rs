@@ -36,6 +36,7 @@ enum Request {
     ExportRings { id: u32, rings: Vec<ModelRing> },
     ReportProblem,
     OpenLog,
+    OpenProject,
     ImportRings { id: u32 },
 }
 
@@ -118,6 +119,10 @@ impl Bridge {
                     diagnostics::log(&format!("log started: {}", diagnostics::summary()));
                 }
                 actions::launch(&path.to_string_lossy(), "");
+                return None;
+            }
+            Request::OpenProject => {
+                actions::launch(env!("CARGO_PKG_REPOSITORY"), "");
                 return None;
             }
             Request::OpenConfig => {
