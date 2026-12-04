@@ -538,7 +538,7 @@ textarea.textbox:focus { padding-bottom: 5px; }
 }
 .shortcut-preview .keys { gap: 6px; }
 .shortcut-preview .keycap { height: 48px; min-width: 56px; font-size: 18px; padding: 0 16px; border-radius: 8px; }
-.shortcut-links { display: flex; gap: 4px; margin-top: 8px; }
+.shortcut-links { display: flex; justify-content: center; gap: 4px; margin-top: 8px; }
 .shortcut-link {
   display: inline-flex;
   align-items: center;
