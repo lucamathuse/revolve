@@ -7,7 +7,7 @@ use std::f32::consts::{FRAC_PI_2, TAU};
 use tiny_skia::*;
 
 pub struct RingView<'a> {
-    pub slices: &'a [Slice],
+    pub slices: &'a [&'a Slice],
     pub images: &'a [Option<Pixmap>],
     pub back: bool,
     pub hovered: Option<usize>,

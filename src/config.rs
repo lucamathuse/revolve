@@ -39,6 +39,9 @@ ring = "default"
 #   admin  = true             with launch or run: start it as administrator
 #   window = "minimize"       minimize, maximize, close, topmost or next-monitor for the app in front
 #   ring   = "media"          opens another ring; click its centre to go back
+#   when   = "selection"      only shows the slice while text is selected
+#   when   = "clipboard"      only shows the slice while there is something to paste
+# If Revolve can't tell, the slice shows. If no slice would be left, they all show.
 # An icon can also be a file: "C:\\icons\\mail.png", an .ico, or an .exe/.dll ("shell32.dll,4" picks its 5th icon).
 #
 # A ring with apps = ["chrome.exe", "msedge.exe"] opens instead of the ring named in replaces = "default"
@@ -98,6 +101,13 @@ pub struct Slice {
     pub icon: Icon,
     pub label: String,
     pub action: Action,
+    pub when: Option<Condition>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Condition {
+    Selection,
+    Clipboard,
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -167,6 +177,38 @@ pub struct FileSlice {
     pub window: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ring: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub when: Option<String>,
+}
+
+#[derive(Deserialize, Serialize, Default)]
+pub struct RingFile {
+    #[serde(default)]
+    pub ring: BTreeMap<String, FileRing>,
+}
+
+const RING_FILE_HEADER: &str = "# A Revolve ring. To use it, open Revolve Settings, go to Rings and choose Import.
+
+";
+
+pub fn write_ring_file(file: &RingFile) -> Result<String, String> {
+    Ok(format!("{RING_FILE_HEADER}{}", toml::to_string(file).map_err(|e| e.to_string())?))
+}
+
+pub fn read_ring_file(text: &str) -> Result<RingFile, String> {
+    let file: FileConfig = read_file(text)?;
+    if file.ring.is_empty() {
+        return Err("there is no ring in this file".into());
+    }
+    let first = file.ring.keys().next().cloned().unwrap_or_default();
+    let check = FileConfig {
+        trigger: vec![FileTrigger { keys: Some("Ctrl+Alt+F24".into()), ring: Some(first), ..Default::default() }],
+        ring: file.ring.iter().map(|(name, ring)| (name.clone(), FileRing { apps: Vec::new(), replaces: None, ..ring.clone() })).collect(),
+        ..Default::default()
+    };
+    let text = toml::to_string(&check).map_err(|e| e.to_string())?;
+    parse(&text)?;
+    Ok(RingFile { ring: file.ring })
 }
 
 fn is_false(value: &bool) -> bool {
@@ -310,7 +352,13 @@ fn parse_slice(entry: FileSlice, find: &impl Fn(&str) -> Option<usize>) -> Resul
         None => Icon::Glyph(FALLBACK_ICON),
         Some(icon) => parse_icon(&icon).ok_or_else(|| format!("\"{label}\": icon \"{icon}\" isn't a valid code or file"))?,
     };
-    Ok(Slice { icon, label, action })
+    let when = match entry.when.as_deref().map(|w| w.trim().to_ascii_lowercase()).as_deref() {
+        None | Some("") | Some("always") => None,
+        Some("selection") => Some(Condition::Selection),
+        Some("clipboard") => Some(Condition::Clipboard),
+        Some(other) => return Err(format!("\"{label}\": when = \"{other}\" should be \"selection\" or \"clipboard\"")),
+    };
+    Ok(Slice { icon, label, action, when })
 }
 
 pub fn parse_icon(icon: &str) -> Option<Icon> {
@@ -425,6 +473,33 @@ slice = [{ label = "Tab", keys = "Ctrl+T" }]
         let again = parse(&write_file(&read_file(&text).unwrap()).unwrap()).unwrap();
         assert!(again.run_as_admin);
         assert!(!parse(M2).unwrap().run_as_admin);
+    }
+
+    #[test]
+    fn conditions_parse_and_round_trip() {
+        let text = M2.replace("keys = \"MediaPlayPause\"", "keys = \"MediaPlayPause\", when = \"selection\"")
+            .replace("keys = \"Ctrl+T\"", "keys = \"Ctrl+T\", when = \"Clipboard\"");
+        let config = parse(&text).unwrap();
+        let when = |ring: &str| config.rings.iter().find(|r| r.name == ring).unwrap().slices[0].when;
+        assert_eq!(when("media"), Some(Condition::Selection));
+        assert_eq!(when("browser"), Some(Condition::Clipboard));
+        assert_eq!(when("default"), None);
+        assert!(parse(&write_file(&read_file(&text).unwrap()).unwrap()).is_ok());
+        assert!(parse(&M2.replace("window = \"minimise\"", "window = \"minimise\", when = \"sometimes\"")).err().unwrap().contains("sometimes"));
+    }
+
+    #[test]
+    fn ring_files_round_trip_and_are_checked() {
+        let file = read_file(M2).unwrap();
+        let ring = RingFile { ring: file.ring.into_iter().filter(|(name, _)| name != "browser").collect() };
+        let text = write_ring_file(&ring).unwrap();
+        assert!(!text.contains("trigger"));
+        assert_eq!(read_ring_file(&text).unwrap().ring.len(), 2);
+        let without_media = RingFile { ring: ring.ring.into_iter().filter(|(name, _)| name == "default").collect() };
+        assert!(read_ring_file(&write_ring_file(&without_media).unwrap()).err().unwrap().contains("media"));
+        assert!(read_ring_file("").is_err());
+        let browser = M2.replace("[ring.default]", "[ring.unused]").replace("[ring.media]", "[ring.media2]").replace("ring = \"media\"", "ring = \"media2\"");
+        assert!(read_ring_file(&browser).is_ok());
     }
 
     #[test]

@@ -4,7 +4,7 @@ const G = {
   add: 0xE710, delete: 0xE74D, more: 0xE712, chevronDown: 0xE70D, keyboard: 0xE765, mouse: 0xE962,
   settings: 0xE713, info: 0xE946, error: 0xE783, warning: 0xE7BA, back: 0xE72B, forward: 0xE72A,
   power: 0xE7E8, document: 0xE8A5, edit: 0xE70F, label: 0xE8EC, action: 0xE945, apps: 0xE71D, folder: 0xE8B7, block: 0xF140,
-  reset: 0xE777, clear: 0xE711, swap: 0xE8AB, admin: 0xEA18,
+  reset: 0xE777, clear: 0xE711, swap: 0xE8AB, admin: 0xEA18, view: 0xE890,
 };
 const MAX_SLICES = 12;
 const MOUSE_BUTTONS = ["middle", "x1", "x2", "back", "forward", "mbutton"];
@@ -108,6 +108,7 @@ function cleanModel() {
       for (const key of ["icon", "args"]) if (slice[key] === "") delete slice[key];
       if (slice.launch === undefined) delete slice.args;
       if (slice.run === undefined || !slice.console) delete slice.console;
+      if (!slice.when) delete slice.when;
     }
     ring.apps = (ring.apps || []).map((a) => a.trim()).filter(Boolean);
     if (!ring.apps.length) delete ring.replaces;
@@ -252,7 +253,7 @@ function openMenu(anchor, items, minWidth) {
   });
 }
 
-function dialog({ title, body, primary, check }) {
+function dialog({ title, body, primary, check, cancel = true }) {
   return new Promise((resolve) => {
     const error = h("div", { class: "dialog-error" });
     const close = (result) => { smoke.remove(); resolve(result); };
@@ -264,7 +265,7 @@ function dialog({ title, body, primary, check }) {
     const smoke = h("div", { class: "smoke" },
       h("div", { class: "dialog", role: "dialog", "aria-modal": "true", "aria-label": title },
         h("div", { class: "dialog-body" }, h("h3", null, title), body, error),
-        h("div", { class: "dialog-footer" }, button(primary, { accent: true, onclick: confirm }), button("Cancel", { onclick: () => close(false) }))));
+        h("div", { class: "dialog-footer" }, button(primary, { accent: true, onclick: confirm }), cancel && button("Cancel", { onclick: () => close(false) }))));
     smoke.addEventListener("keydown", (e) => {
       if (e.key === "Escape") close(false);
       if (e.key === "Enter" && e.target.tagName !== "TEXTAREA") confirm();
@@ -491,6 +492,8 @@ function renderRings(page) {
         button("New ring", { icon: G.add, onclick: newRing }),
         iconButtonMenu("More ring options", [
           { label: "Rename", run: renameRing },
+          { label: "Export", run: exportRing },
+          { label: "Import a ring", run: importRings },
           { label: "Delete", run: deleteRing, disabled: rings.length < 2 },
         ]),
       ],
@@ -643,6 +646,17 @@ function sliceEditor(ring) {
         : button("New ring", { icon: G.add, onclick: newRing }),
     }));
   }
+
+  cards.push(card({
+    icon: G.view,
+    header: "Show",
+    description: slice.when ? "When Revolve can't tell, the slice shows anyway. The other slices close the gap while it's hidden." : null,
+    control: combo([
+      { value: "", label: "Always" },
+      { value: "selection", label: "Only when text is selected" },
+      { value: "clipboard", label: "Only when there's something to paste" },
+    ], slice.when || "", (v) => { if (v) slice.when = v; else delete slice.when; changed(); refreshSliceEditor(ring); }, { width: "260px", label: "Show" }),
+  }));
 
   const count = ring.slices.length;
   cards.push(card({
@@ -813,6 +827,73 @@ async function deleteRing() {
     for (const slice of other.slices) if (slice.ring === ring.name) setAction(slice, "none", other);
   }
   state.ring = 0;
+  state.slice = 0;
+  changed();
+  render();
+}
+
+function ringsReachedFrom(ring) {
+  const found = [ring];
+  for (let i = 0; i < found.length; i++) {
+    for (const slice of found[i].slices) {
+      const next = state.model.rings.find((r) => r.name === slice.ring);
+      if (next && !found.includes(next)) found.push(next);
+    }
+  }
+  return found;
+}
+
+async function exportRing() {
+  const rings = ringsReachedFrom(currentRing());
+  const reply = await ask({ type: "exportRings", rings: JSON.parse(JSON.stringify(rings)) });
+  if (reply.error) await dialog({ title: "The ring wasn't exported", body: h("p", null, reply.error), primary: "OK", cancel: false });
+}
+
+function describeAction(slice) {
+  const admin = slice.admin ? " as administrator" : "";
+  if (slice.launch != null) return `Opens “${[slice.launch, slice.args].filter(Boolean).join(" ")}”${admin}`;
+  if (slice.run != null) return `Runs “${slice.run}”${admin}`;
+  return null;
+}
+
+async function importRings() {
+  const reply = await ask({ type: "importRings" });
+  if (reply.error) return dialog({ title: "This ring can't be imported", body: h("p", null, reply.error), primary: "OK", cancel: false });
+  const incoming = reply.rings;
+  if (!incoming || !incoming.length) return;
+  const nested = new Set(incoming.flatMap((r) => r.slices.map((s) => s.ring)).filter(Boolean));
+  const main = incoming.find((r) => !nested.has(r.name)) || incoming[0];
+  const ordered = [main, ...incoming.filter((r) => r !== main)];
+  const risky = ordered.flatMap((r) => r.slices.map((s) => [s.label, describeAction(s)]).filter(([, text]) => text));
+  const body = h("div", { class: "import-summary" },
+    h("p", null, ordered.length > 1
+      ? `“${main.name}” comes with ${ordered.length - 1} more ring${ordered.length > 2 ? "s" : ""} it opens: ${ordered.slice(1).map((r) => `“${r.name}”`).join(", ")}.`
+      : `“${main.name}” has ${main.slices.length} slice${main.slices.length > 1 ? "s" : ""}.`),
+    !main.apps?.length && h("p", null, "To open it afterwards, pick it in a trigger or in a slice that opens another ring."),
+    risky.length > 0 && h("div", { class: "infobar caution" }, glyph(G.warning),
+      h("div", { class: "infobar-text" },
+        h("span", { class: "infobar-title" }, "Some slices start programs. Only import rings from people you trust."),
+        h("ul", { class: "import-list" }, risky.map(([label, text]) => h("li", null, h("strong", null, label), ` · ${text}`))))));
+  const ok = await dialog({ title: `Import “${main.name}”?`, body, primary: "Import" });
+  if (!ok) return;
+
+  const taken = new Set(state.model.rings.map((r) => r.name));
+  const renamed = new Map();
+  for (const ring of ordered) {
+    let name = ring.name;
+    for (let n = 2; taken.has(name); n++) name = `${ring.name} ${n}`;
+    taken.add(name);
+    renamed.set(ring.name, name);
+  }
+  const fallback = (state.model.rings.find((r) => r.name === "default") || state.model.rings[0]).name;
+  for (const ring of ordered) {
+    ring.name = renamed.get(ring.name);
+    for (const slice of ring.slices) if (slice.ring != null) slice.ring = renamed.get(slice.ring) ?? slice.ring;
+    if (ring.replaces != null) ring.replaces = renamed.get(ring.replaces) ?? (taken.has(ring.replaces) ? ring.replaces : fallback);
+    if (ring.apps?.length && !ring.replaces) ring.replaces = fallback;
+  }
+  state.model.rings.push(...ordered);
+  state.ring = state.model.rings.indexOf(main);
   state.slice = 0;
   changed();
   render();

@@ -1,7 +1,8 @@
 use crate::actions::{self, Action, window};
 use crate::icons;
 use crate::{autostart, elevation};
-use crate::config::{self, Config, TapMode, TriggerInput};
+use crate::config::{self, Condition, Config, Slice, TapMode, TriggerInput};
+use crate::context;
 use crate::fonts::{self, Fonts};
 use crate::geometry::*;
 use crate::hook::{self, CLICK_LEFT, MSG_CANCEL, MSG_CLICK, MSG_TRIGGER_DOWN, MSG_TRIGGER_UP};
@@ -46,11 +47,28 @@ struct App {
     held: bool,
     press: Option<Press>,
     open: Option<OpenRing>,
+    situation: Situation,
+}
+
+#[derive(Default)]
+struct Situation {
+    selection: Option<Option<bool>>,
+    clipboard: Option<bool>,
+}
+
+impl Situation {
+    fn allows(&mut self, condition: Condition) -> bool {
+        match condition {
+            Condition::Selection => self.selection.get_or_insert_with(context::text_selected).unwrap_or(true),
+            Condition::Clipboard => *self.clipboard.get_or_insert_with(context::clipboard_filled),
+        }
+    }
 }
 
 struct Press {
     trigger: usize,
     ring: usize,
+    visible: Vec<usize>,
     place: Placement,
     at: i64,
     farthest: (f32, f32),
@@ -77,6 +95,7 @@ struct Placement {
 struct OpenRing {
     surface: Surface,
     ring: usize,
+    visible: Vec<usize>,
     parents: Vec<usize>,
     images: Vec<Option<tiny_skia::Pixmap>>,
     place: Placement,
@@ -169,6 +188,7 @@ pub fn run(replace: bool) -> Result<()> {
                 held: false,
                 press: None,
                 open: None,
+                situation: Situation::default(),
             })
         });
 
@@ -262,9 +282,11 @@ impl App {
         let Some(trigger) = self.config.triggers.get(index).copied() else { return };
         let (place, warped_from) = placement_at_cursor();
         let ring = self.ring_for(trigger.ring);
-        let press = Press { trigger: index, ring, place, at: now(), farthest: (0.0, 0.0), warped_from };
+        self.situation = Situation::default();
+        let visible = self.visible(ring);
+        let press = Press { trigger: index, ring, visible, place, at: now(), farthest: (0.0, 0.0), warped_from };
         if matches!(trigger.input, TriggerInput::Key(_)) {
-            self.show(ring, press.place, false);
+            self.show(ring, press.visible.clone(), press.place, false);
         }
         self.press = Some(press);
         self.start_ticking();
@@ -279,12 +301,12 @@ impl App {
         let current = cursor_offset(&press.place);
         press.track(current);
         let held = elapsed_ms(press.at);
-        let count = self.config.rings.get(press.ring).map_or(0, |r| r.slices.len());
         let scale = press.place.scale;
-        if let Some(slice) = pick_slice(current, press.farthest, count, scale, held < FLICK_MS) {
+        if let Some(slice) = pick_slice(current, press.farthest, press.visible.len(), scale, held < FLICK_MS) {
+            let slice = press.visible[slice];
             let opens_ring = self.config.rings[press.ring].slices.get(slice).is_some_and(|s| matches!(s.action, Action::Ring(_)));
             if opens_ring && self.open.is_none() {
-                self.show(press.ring, press.place, false);
+                self.show(press.ring, press.visible.clone(), press.place, false);
             }
             return self.run_slice(press.ring, slice);
         }
@@ -303,7 +325,7 @@ impl App {
             }
             _ => {
                 if self.open.is_none() {
-                    self.show(press.ring, press.place, true);
+                    self.show(press.ring, press.visible, press.place, true);
                 }
                 if let Some(open) = self.open.as_mut() {
                     open.sticky = true;
@@ -316,7 +338,7 @@ impl App {
     fn click(&mut self, left: bool) {
         let Some(open) = self.open.as_ref() else { return };
         let (ring, place, nested) = (open.ring, open.place, !open.parents.is_empty());
-        match self.hovered_now(ring, &place) {
+        match hovered_now(&open.visible, &place).map(|i| open.visible[i]) {
             Some(slice) if left => self.run_slice(ring, slice),
             None if left && nested => self.back(),
             _ => self.close(),
@@ -352,9 +374,12 @@ impl App {
     }
 
     fn switch_ring(&mut self) {
+        let Some(target) = self.open.as_ref().map(|open| open.ring) else { return };
+        let visible = self.visible(target);
+        let Some(ring) = self.config.rings.get(target) else { return self.close() };
         let Some(open) = self.open.as_mut() else { return };
-        let Some(ring) = self.config.rings.get(open.ring) else { return self.close() };
-        open.images = icons::load_all(ring.slices.iter().map(|s| &s.icon), render::icon_pixels(open.place.scale));
+        open.images = icons::load_all(visible.iter().map(|&i| &ring.slices[i].icon), render::icon_pixels(open.place.scale));
+        open.visible = visible;
         open.hovered = None;
         open.sticky = true;
         open.opened_at = now();
@@ -379,15 +404,23 @@ impl App {
             .unwrap_or(ring)
     }
 
-    fn show(&mut self, ring: usize, place: Placement, sticky: bool) {
+    fn visible(&mut self, ring: usize) -> Vec<usize> {
+        let Some(slices) = self.config.rings.get(ring).map(|r| &r.slices) else { return Vec::new() };
+        let situation = &mut self.situation;
+        let shown: Vec<usize> = (0..slices.len()).filter(|&i| slices[i].when.is_none_or(|c| situation.allows(c))).collect();
+        if shown.is_empty() { (0..slices.len()).collect() } else { shown }
+    }
+
+    fn show(&mut self, ring: usize, visible: Vec<usize>, place: Placement, sticky: bool) {
         self.theme = theme::current();
         let Ok(surface) = Surface::new(place.size) else { return };
         let images = self.config.rings.get(ring).map_or_else(Vec::new, |r| {
-            icons::load_all(r.slices.iter().map(|s| &s.icon), render::icon_pixels(place.scale))
+            icons::load_all(visible.iter().map(|&i| &r.slices[i].icon), render::icon_pixels(place.scale))
         });
         self.open = Some(OpenRing {
             surface,
             ring,
+            visible,
             parents: Vec::new(),
             images,
             place,
@@ -426,15 +459,14 @@ impl App {
             press.track(cursor_offset(&press.place));
         }
         if let (Some(press), None) = (self.press.as_ref(), self.open.as_ref()) {
-            let (ring, place) = (press.ring, press.place);
-            if elapsed_ms(press.at) >= SHOW_DELAY_MS || self.hovered_now(ring, &place).is_some() {
-                self.show(ring, place, false);
+            if elapsed_ms(press.at) >= SHOW_DELAY_MS || hovered_now(&press.visible, &press.place).is_some() {
+                let (ring, visible, place) = (press.ring, press.visible.clone(), press.place);
+                self.show(ring, visible, place, false);
             }
             return;
         }
-        let Some(open) = self.open.as_ref() else { return };
-        let hovered = self.hovered_now(open.ring, &open.place);
-        let open = self.open.as_mut().unwrap();
+        let Some(open) = self.open.as_mut() else { return };
+        let hovered = hovered_now(&open.visible, &open.place);
         let animating = open.animate && elapsed_ms(open.opened_at) < OPEN_ANIMATION_MS + 20.0;
         if hovered != open.hovered || animating {
             open.hovered = hovered;
@@ -442,19 +474,14 @@ impl App {
         }
     }
 
-    fn hovered_now(&self, ring: usize, place: &Placement) -> Option<usize> {
-        let count = self.config.rings.get(ring)?.slices.len();
-        let (dx, dy) = cursor_offset(place);
-        slice_at(dx, dy, count, place.scale)
-    }
-
     fn present(&mut self) {
         let Some(open) = self.open.as_mut() else { return };
         let Some(ring) = self.config.rings.get(open.ring) else { return };
         let progress = if open.animate { (elapsed_ms(open.opened_at) / OPEN_ANIMATION_MS).min(1.0) as f32 } else { 1.0 };
         let eased = 1.0 - (1.0 - progress).powi(3);
+        let slices: Vec<&Slice> = open.visible.iter().filter_map(|&i| ring.slices.get(i)).collect();
         let view = RingView {
-            slices: &ring.slices,
+            slices: &slices,
             images: &open.images,
             back: !open.parents.is_empty(),
             hovered: open.hovered,
@@ -554,6 +581,11 @@ fn hold_message() -> u32 {
         static ID: u32 = unsafe { RegisterWindowMessageW(w!("Revolve.hold")) };
     }
     ID.with(|id| *id)
+}
+
+fn hovered_now(visible: &[usize], place: &Placement) -> Option<usize> {
+    let (dx, dy) = cursor_offset(place);
+    slice_at(dx, dy, visible.len(), place.scale)
 }
 
 fn cursor_offset(place: &Placement) -> (f32, f32) {

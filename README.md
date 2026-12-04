@@ -30,6 +30,7 @@ I also wanted it to look like something Microsoft shipped with Windows 11. It us
 - A ring holds up to 12 slices, each with a label and an icon. The label of the slice you're pointing at shows in the centre.
 - A slice can open another ring. The new ring appears in the same spot and stays open so you can click, and the centre turns into a Back button.
 - Rings can be tied to apps. Give a ring a list like `chrome.exe, msedge.exe` and it opens instead of your usual ring whenever one of those apps is in front.
+- A slice can show up only when it's useful: Copy only while text is selected, Paste only while there's something on the clipboard. The other slices close the gap. When Revolve can't tell whether text is selected, the slice shows anyway.
 - If you open the ring in a corner, it shifts inward and the cursor jumps to its centre so you can still flick in every direction.
 - The ring never takes focus, so a shortcut goes to the app you were working in.
 - It fades in over about 100 ms, and skips that if you've turned off animation effects in Windows. It stays sharp on any display scaling, including mixed setups like a 100 % laptop next to a 150 % monitor.
@@ -61,6 +62,7 @@ The settings window lives in the tray menu and is modelled on the Windows 11 Set
 - add, remove, reorder and rename slices and rings
 - search the Segoe Fluent icon set for an icon, or use a PNG, an ICO, the icon of any program or the icon of a shortcut
 - tie a ring to specific apps, or pick them from the apps that are open right now
+- export a ring to a file and import rings other people made (rings it opens come along, and you see which slices start programs before anything is added)
 - record a trigger or shortcut by pressing it instead of typing it out
 - turn on Start with Windows
 
@@ -111,8 +113,8 @@ ring = "work"
 # The first slice sits at the top, the rest follow clockwise.
 [ring.default]
 slice = [
-    { label = "Copy",       icon = "E8C8", keys = "Ctrl+C" },
-    { label = "Paste",      icon = "E77F", keys = "Ctrl+V" },
+    { label = "Copy",       icon = "E8C8", keys = "Ctrl+C", when = "selection" },
+    { label = "Paste",      icon = "E77F", keys = "Ctrl+V", when = "clipboard" },
     { label = "Screenshot", icon = "E722", keys = "Win+Shift+S" },
     { label = "Undo",       icon = "E7A7", keys = "Ctrl+Z" },
 ]
@@ -144,7 +146,7 @@ slice = [
 
 Icons are either character codes from [Segoe Fluent Icons](https://learn.microsoft.com/windows/apps/design/style/segoe-fluent-icons-font) or a path to a PNG, ICO, EXE or DLL. For a DLL with many icons, add the number after a comma, like `shell32.dll,4`. You don't need to look any of this up if you use the icon picker in the settings window.
 
-Window actions are `minimize`, `maximize`, `close`, `topmost` and `next-monitor`. A `run` command runs hidden unless you add `console = true`. Add `admin = true` to a `launch` or `run` slice to start it as administrator, and put `run_as_admin = true` at the top of the file to run Revolve itself as administrator.
+Window actions are `minimize`, `maximize`, `close`, `topmost` and `next-monitor`. A `run` command runs hidden unless you add `console = true`. Add `admin = true` to a `launch` or `run` slice to start it as administrator, and put `run_as_admin = true` at the top of the file to run Revolve itself as administrator. `when = "selection"` shows a slice only while text is selected, and `when = "clipboard"` only while there's something to paste.
 
 ## How it stays small
 
@@ -175,6 +177,8 @@ Working today:
 - [x] A memory check in CI that fails the build if the ring goes over 10 MB
 - [x] A portable zip built for every release
 - [x] Run as administrator, for Revolve itself and for single launch or command slices
+- [x] Slices that only show up when text is selected or something is on the clipboard
+- [x] Importing and exporting rings so people can share them
 
 For the first public release:
 
@@ -184,9 +188,7 @@ For the first public release:
 
 Some time after that:
 
-- [ ] Slices that only show up in certain situations, for example when text is selected
 - [ ] Opening the ring with a pen button or a touchpad gesture
-- [ ] Importing and exporting rings so people can share them
 
 If something you'd want isn't on the list, [open an issue](../../issues).
 

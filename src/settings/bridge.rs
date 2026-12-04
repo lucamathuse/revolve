@@ -1,6 +1,6 @@
 use crate::actions::{self, Action, window};
 use crate::{autostart, elevation};
-use crate::config::{self, FileConfig, FileRing, FileSlice, FileTrigger, Icon, Slice};
+use crate::config::{self, FileConfig, FileRing, FileSlice, FileTrigger, Icon, RingFile, Slice};
 use crate::fonts::{self, Fonts};
 use crate::icons;
 use crate::geometry::surface_size;
@@ -33,6 +33,8 @@ enum Request {
     Autostart { on: bool },
     OpenConfig,
     RunningApps { id: u32 },
+    ExportRings { id: u32, rings: Vec<ModelRing> },
+    ImportRings { id: u32 },
 }
 
 #[derive(Serialize, Deserialize)]
@@ -92,6 +94,14 @@ impl Bridge {
                 json!({ "type": "autostart", "on": autostart::enabled() })
             }
             Request::RunningApps { id } => json!({ "type": "runningApps", "id": id, "apps": running_apps() }),
+            Request::ExportRings { id, rings } => {
+                let error = self.export(rings).err();
+                json!({ "type": "exported", "id": id, "error": error })
+            }
+            Request::ImportRings { id } => match self.import() {
+                Ok(rings) => json!({ "type": "imported", "id": id, "rings": rings }),
+                Err(error) => json!({ "type": "imported", "id": id, "error": error }),
+            },
             Request::OpenConfig => {
                 actions::launch(&self.path.to_string_lossy(), "");
                 return None;
@@ -168,8 +178,10 @@ impl Bridge {
                 icon: s.icon.as_deref().and_then(config::parse_icon).unwrap_or(Icon::Glyph(config::FALLBACK_ICON)),
                 label: s.label.clone(),
                 action: Action::Nothing,
+                when: None,
             })
             .collect();
+        let slices: Vec<&Slice> = slices.iter().collect();
         let theme = theme::current();
         let scale = scale.clamp(0.5, 4.0);
         let size = surface_size(scale);
@@ -223,6 +235,27 @@ impl Bridge {
         }
     }
 
+    fn export(&self, rings: Vec<ModelRing>) -> Result<(), Option<String>> {
+        let name = rings.first().map(|r| r.name.clone()).unwrap_or_default();
+        let file = RingFile {
+            ring: rings.into_iter().map(|r| (r.name, FileRing { slice: r.slices, apps: r.apps, replaces: r.replaces })).collect(),
+        };
+        let text = config::write_ring_file(&file).map_err(Some)?;
+        let path = ring_dialog(self.hwnd, Some(&format!("{name}.toml"))).ok_or(None)?;
+        std::fs::write(path, text).map_err(|e| Some(e.to_string()))
+    }
+
+    fn import(&self) -> Result<Vec<ModelRing>, Option<String>> {
+        let path = ring_dialog(self.hwnd, None).ok_or(None)?;
+        let text = std::fs::read_to_string(&path).map_err(|e| Some(e.to_string()))?;
+        let file = config::read_ring_file(&text).map_err(Some)?;
+        Ok(file
+            .ring
+            .into_iter()
+            .map(|(name, ring)| ModelRing { name, slices: ring.slice, apps: ring.apps, replaces: ring.replaces })
+            .collect())
+    }
+
     fn hold(&mut self, on: bool) {
         self.holding = on;
         unsafe {
@@ -231,6 +264,32 @@ impl Bridge {
                 let _ = PostMessageW(Some(ring), message, WPARAM(on as usize), LPARAM(0));
             }
         }
+    }
+}
+
+fn ring_dialog(owner: HWND, save_as: Option<&str>) -> Option<String> {
+    unsafe {
+        let dialog: IFileDialog = match save_as {
+            Some(_) => CoCreateInstance::<_, IFileSaveDialog>(&FileSaveDialog, None, CLSCTX_INPROC_SERVER).ok()?.cast().ok()?,
+            None => CoCreateInstance::<_, IFileOpenDialog>(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?.cast().ok()?,
+        };
+        dialog
+            .SetFileTypes(&[
+                COMDLG_FILTERSPEC { pszName: w!("Revolve rings"), pszSpec: w!("*.toml") },
+                COMDLG_FILTERSPEC { pszName: w!("All files"), pszSpec: w!("*.*") },
+            ])
+            .ok()?;
+        dialog.SetDefaultExtension(w!("toml")).ok()?;
+        if let Some(name) = save_as {
+            let name: String = name.chars().map(|c| if r#"\/:*?"<>|"#.contains(c) { '_' } else { c }).collect();
+            dialog.SetFileName(&HSTRING::from(name)).ok()?;
+        }
+        dialog.SetTitle(if save_as.is_some() { w!("Export ring") } else { w!("Import a ring") }).ok()?;
+        dialog.Show(Some(owner)).ok()?;
+        let name = dialog.GetResult().ok()?.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
+        let path = name.to_string().ok();
+        CoTaskMemFree(Some(name.0 as *const _));
+        path
     }
 }
 

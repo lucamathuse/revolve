@@ -4,6 +4,7 @@ mod actions;
 mod app;
 mod autostart;
 mod config;
+mod context;
 mod elevation;
 mod fonts;
 mod geometry;

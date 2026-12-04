@@ -563,3 +563,9 @@ textarea.textbox:focus { padding-bottom: 5px; }
 .card.tall textarea { height: 104px; resize: vertical; }
 
 .card-control.column { flex-direction: column; align-items: flex-end; }
+
+.import-summary p { margin: 0 0 12px; }
+.import-summary .infobar { margin: 0; }
+.import-summary .infobar-title { display: block; margin: 0 0 6px; }
+.import-list { margin: 0; padding-left: 18px; max-height: 160px; overflow-y: auto; word-break: break-all; }
+.import-list li + li { margin-top: 2px; }
