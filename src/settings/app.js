@@ -4,6 +4,7 @@ const G = {
   add: 0xE710, delete: 0xE74D, more: 0xE712, chevronDown: 0xE70D, keyboard: 0xE765, mouse: 0xE962,
   settings: 0xE713, info: 0xE946, error: 0xE783, warning: 0xE7BA, back: 0xE72B, forward: 0xE72A,
   power: 0xE7E8, document: 0xE8A5, edit: 0xE70F, label: 0xE8EC, action: 0xE945, apps: 0xE71D, folder: 0xE8B7, block: 0xF140,
+  reset: 0xE777, clear: 0xE711, swap: 0xE8AB,
 };
 const MAX_SLICES = 12;
 const MOUSE_BUTTONS = ["middle", "x1", "x2", "back", "forward", "mbutton"];
@@ -299,14 +300,21 @@ function shortcutDialog({ title, value, allowMouse, check }) {
     const preview = h("div", { class: "shortcut-preview" });
     const problem = h("div", { class: "infobar caution shortcut-problem" });
     const save = button("Save", { accent: true, onclick: () => finish(candidate) });
+    const reset = h("button", { class: "shortcut-link", onclick: () => { show(value, !!value); candidate = null; save.disabled = true; } },
+      glyph(G.reset), "Reset");
+    const clear = h("button", { class: "shortcut-link", onclick: () => show("", true) }, glyph(G.clear), "Clear");
     const show = (text, done) => {
+      text = text || "";
       partial = !done;
+      reset.disabled = text === (value || "");
+      clear.disabled = !text;
       preview.replaceChildren(keycaps(text, done ? "" : " pending"));
       const issue = done && check ? check(text) : null;
       problem.replaceChildren(...(issue ? [glyph(G.warning), h("div", { class: "infobar-text" }, issue)] : []));
       problem.hidden = !issue;
       save.disabled = !done || !!issue;
-      candidate = done && !issue ? text : null;
+      candidate = done && !issue && text !== (value || "") ? text : null;
+      save.disabled = candidate === null;
     };
 
     const onKey = (e) => {
@@ -350,6 +358,7 @@ function shortcutDialog({ title, value, allowMouse, check }) {
             ? "Press a key combination or a mouse button (middle, back or forward) to change this."
             : "Press a key combination to change this shortcut."),
           preview,
+          h("div", { class: "shortcut-links" }, reset, clear),
           problem),
         h("div", { class: "dialog-footer" }, save, button("Cancel", { onclick: () => finish(null) }))));
     document.body.append(smoke);
@@ -369,7 +378,7 @@ function shortcutControl(value, { title, allowMouse, check, onsave }) {
     keycaps(value), glyph(G.edit));
   el.addEventListener("click", async () => {
     const result = await shortcutDialog({ title, value, allowMouse, check });
-    if (result) onsave(result);
+    if (result != null) onsave(result);
   });
   return el;
 }
@@ -400,8 +409,9 @@ function renderNav() {
     ...PAGES.map((p) => h("button", {
       class: `nav-item${state.page === p.id ? " selected" : ""}${p.footer ? " nav-footer" : ""}`,
       "aria-current": state.page === p.id ? "page" : false,
+      title: p.label,
       onclick: () => { state.page = p.id; renderNav(); render(); },
-    }, p.icon ? glyph(p.icon) : ringSymbol(16), p.label)));
+    }, p.icon ? glyph(p.icon) : ringSymbol(16), h("span", { class: "nav-label" }, p.label))));
 }
 
 function render() {
@@ -528,24 +538,34 @@ function appCards(ring) {
   const others = state.model.rings.filter((r) => r !== ring);
   if (!others.length) return [];
   const fallback = (others.find((r) => r.name === "default") || others[0]).name;
-  const instead = combo(others.map((r) => ({ value: r.name, label: r.name })), ring.replaces || fallback, (v) => { ring.replaces = v; changed(); }, { width: "200px", label: "Instead of" });
-  instead.disabled = !(ring.apps || []).length;
-  const apps = textbox((ring.apps || []).join(", "), (v) => {
-    ring.apps = v.split(",").map((a) => a.trim()).filter(Boolean);
-    if (ring.apps.length && !others.some((r) => r.name === ring.replaces)) ring.replaces = fallback;
-    instead.disabled = !ring.apps.length;
+  const replaces = card({ icon: G.swap, header: "Replaces", description: " ", control: combo(others.map((r) => ({ value: r.name, label: r.name })), ring.replaces || fallback, (v) => {
+    ring.replaces = v;
+    explain();
     changed();
-  }, { placeholder: "chrome.exe, msedge.exe", width: "220px", label: "Apps" });
+  }, { width: "200px", label: "Replaces" }) });
+  const explain = () => {
+    const list = ring.apps || [];
+    replaces.hidden = !list.length;
+    const names = list.length > 2 ? `${list[0]}, ${list[1]} or another app on the list` : list.join(" or ");
+    replaces.querySelector(".card-description").textContent =
+      `While ${names} is in front, triggers that open “${ring.replaces || fallback}” open “${ring.name}” instead.`;
+  };
+  const setApps = (list) => {
+    ring.apps = list;
+    if (list.length && !others.some((r) => r.name === ring.replaces)) ring.replaces = fallback;
+    explain();
+    changed();
+  };
+  const apps = textbox((ring.apps || []).join(", "), (v) => setApps(v.split(",").map((a) => a.trim()).filter(Boolean)),
+    { placeholder: "chrome.exe, msedge.exe", width: "220px", label: "Apps" });
   const pick = runningAppsButton((name) => {
-    ring.apps = [...new Set([...(ring.apps || []), name])];
+    setApps([...new Set([...(ring.apps || []), name])]);
     apps.value = ring.apps.join(", ");
-    if (!others.some((r) => r.name === ring.replaces)) ring.replaces = fallback;
-    instead.disabled = false;
-    changed();
   });
+  explain();
   return [
-    card({ icon: G.apps, header: "Use in these apps", description: "Opens instead of another ring while one of them is in front", control: [apps, pick] }),
-    card({ header: "Instead of", control: instead }),
+    card({ icon: G.apps, header: "Use in these apps", description: "This ring takes over while one of them is in front", control: [apps, pick] }),
+    replaces,
   ];
 }
 
@@ -821,6 +841,7 @@ function renderTriggers(page) {
 }
 
 function triggerProblem(text) {
+  if (!text) return "A trigger needs a button or shortcut. To get rid of this one, delete the trigger instead.";
   const parts = text.split("+");
   const key = parts.pop();
   if (parts.length || /^(F1[3-9]|F2[0-4]|Middle|X1|X2)$/i.test(key)) return null;

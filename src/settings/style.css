@@ -85,7 +85,7 @@ html, body {
 
 body {
   display: grid;
-  grid-template-columns: 288px 1fr;
+  grid-template-columns: 188px 1fr;
   font: 14px/20px "Segoe UI Variable Text", "Segoe UI", sans-serif;
   color: var(--text1);
   overflow: hidden;
@@ -156,8 +156,13 @@ main {
   padding: 0 40px 40px 28px;
 }
 
+@media (max-width: 860px) {
+  body { grid-template-columns: 56px 1fr; }
+  .nav-item { justify-content: center; padding: 0; }
+  .nav-label { display: none; }
+}
+
 .page {
-  max-width: 1000px;
   animation: enter 0.25s cubic-bezier(0, 0, 0, 1);
 }
 @keyframes enter { from { opacity: 0; transform: translateY(12px); } }
@@ -490,15 +495,20 @@ textarea.textbox:focus { padding-bottom: 5px; }
 .card.about { min-height: 88px; gap: 20px; }
 .card.about svg { color: var(--accent-text); flex: none; }
 .about-name { display: block; font: 600 20px/28px "Segoe UI Variable Display", "Segoe UI", sans-serif; }
-.card-control .keycap {
+.card-control .keycap, .shortcut-preview .keycap {
   background: var(--accent-fill);
   color: var(--on-accent);
-  border: 0;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-bottom-color: rgba(0, 0, 0, 0.32);
+  border-radius: 6px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
+  font-size: 14px;
   font-weight: 600;
-  height: 30px;
-  min-width: 36px;
-  padding: 0 10px;
+  height: 32px;
+  min-width: 40px;
+  padding: 0 12px;
 }
+.card[hidden] { display: none; }
 
 .shortcut-button {
   display: inline-flex;
@@ -513,15 +523,7 @@ textarea.textbox:focus { padding-bottom: 5px; }
 }
 .shortcut-button:hover { background: var(--subtle-hover); }
 .shortcut-button:active { background: var(--subtle-pressed); }
-.shortcut-button .keycap, .shortcut-preview .keycap {
-  background: var(--accent-fill);
-  color: var(--on-accent);
-  border: 0;
-  font-weight: 600;
-  height: 30px;
-  min-width: 36px;
-  padding: 0 10px;
-}
+.shortcut-button .keys { gap: 4px; }
 .keys-then { align-self: center; color: var(--text2); font-size: 12px; margin: 0 4px; }
 .shortcut-dialog { width: 440px; }
 .dialog-text { margin: 0 0 16px; color: var(--text2); }
@@ -534,7 +536,24 @@ textarea.textbox:focus { padding-bottom: 5px; }
   background: var(--card);
   border: 1px solid var(--card-stroke);
 }
-.shortcut-preview .keycap { height: 40px; min-width: 48px; font-size: 16px; padding: 0 14px; }
+.shortcut-preview .keys { gap: 6px; }
+.shortcut-preview .keycap { height: 48px; min-width: 56px; font-size: 18px; padding: 0 16px; border-radius: 8px; }
+.shortcut-links { display: flex; gap: 4px; margin-top: 8px; }
+.shortcut-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--accent-text);
+}
+.shortcut-link .glyph { font-size: 14px; }
+.shortcut-link:hover { background: var(--subtle-hover); }
+.shortcut-link:active { background: var(--subtle-pressed); color: var(--accent-text); opacity: 0.8; }
+.shortcut-link:disabled { color: var(--text3); background: transparent; }
 .shortcut-preview .pending .keycap { opacity: 0.6; }
 .shortcut-problem { margin-top: 12px; }
 .shortcut-problem[hidden] { display: none; }
