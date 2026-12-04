@@ -581,5 +581,6 @@ textarea.textbox:focus { padding-bottom: 5px; }
   flex: none;
 }
 .ring-grid > :first-child { grid-column: 1; width: 100%; min-width: 0; }
-.ring-grid > .button:not(.combo) { grid-column: 2; justify-content: center; }
+.ring-grid > .button:not(.combo) { grid-column: 2 / 4; justify-content: center; }
+.ring-grid > .button:not(.combo):has(+ .icon-button) { grid-column: 2; }
 .ring-grid > .icon-button { grid-column: 3; justify-self: end; }
