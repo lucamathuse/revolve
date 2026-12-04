@@ -73,7 +73,11 @@ fn start_admin(file: &str, params: &str, folder: &str, show: bool) -> bool {
         nShow: if show { SW_SHOWNORMAL.0 } else { SW_HIDE.0 },
         ..Default::default()
     };
-    unsafe { ShellExecuteExW(&mut info).is_ok() }
+    let result = unsafe { ShellExecuteExW(&mut info) };
+    if let Err(error) = &result {
+        crate::diagnostics::log(&format!("couldn't start {} as administrator: {}", file.to_string_lossy(), error.message()));
+    }
+    result.is_ok()
 }
 
 fn start_user(file: &str, params: &str, folder: &str, show: bool) -> windows::core::Result<()> {

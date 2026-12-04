@@ -49,8 +49,11 @@ pub fn start(window: HWND) {
     std::thread::spawn(|| unsafe {
         let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
         let instance = GetModuleHandleW(None).ok().map(|m| HINSTANCE(m.0));
-        let _mouse = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_proc), instance, 0);
-        let _keyboard = SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard_proc), instance, 0);
+        let mouse = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_proc), instance, 0);
+        let keyboard = SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard_proc), instance, 0);
+        if let Err(error) = mouse.as_ref().and(keyboard.as_ref()) {
+            crate::diagnostics::log(&format!("couldn't watch the mouse and keyboard: {}", error.message()));
+        }
         let mut message = MSG::default();
         while GetMessageW(&mut message, None, 0, 0).as_bool() {}
     });

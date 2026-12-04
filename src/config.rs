@@ -7,6 +7,10 @@ use std::path::{Path, PathBuf};
 const DEFAULT_CONFIG: &str = r#"# Revolve configuration
 # Save this file and Revolve picks up your changes straight away.
 
+# How big the ring is: "small", "normal" or "large". labels = false hides the name in the centre.
+# ring_size = "normal"
+# labels = true
+
 # Apps where Revolve stays out of the way, so its buttons and keys work as usual there:
 # excluded_apps = ["game.exe", "mstsc.exe"]
 
@@ -68,6 +72,8 @@ pub struct Config {
     pub rings: Vec<Ring>,
     pub excluded_apps: Vec<String>,
     pub run_as_admin: bool,
+    pub ring_scale: f32,
+    pub labels: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -121,6 +127,10 @@ pub enum Icon {
 pub struct FileConfig {
     #[serde(default, skip_serializing_if = "is_false")]
     pub run_as_admin: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ring_size: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub labels: Option<bool>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub excluded_apps: Vec<String>,
     #[serde(default)]
@@ -254,8 +264,19 @@ pub fn ensure_exists(path: &Path) -> bool {
     std::fs::write(path, DEFAULT_CONFIG).is_ok()
 }
 
+pub fn ring_scale(size: Option<&str>) -> Result<f32, String> {
+    match size.map(|s| s.trim().to_ascii_lowercase()).as_deref() {
+        None | Some("") | Some("normal") => Ok(1.0),
+        Some("small") => Ok(0.8),
+        Some("large") => Ok(1.25),
+        Some(other) => Err(format!("ring_size = \"{other}\" should be \"small\", \"normal\" or \"large\"")),
+    }
+}
+
 pub fn parse(text: &str) -> Result<Config, String> {
     let file = read_file(text)?;
+    let ring_scale = ring_scale(file.ring_size.as_deref())?;
+    let labels = file.labels.unwrap_or(true);
     let names: Vec<String> = file.ring.keys().cloned().collect();
     let find = |name: &str| names.iter().position(|n| n == name);
 
@@ -293,7 +314,7 @@ pub fn parse(text: &str) -> Result<Config, String> {
     if triggers.is_empty() {
         return Err("there is no [[trigger]], so no ring can be opened".into());
     }
-    Ok(Config { triggers, rings, excluded_apps: app_names(&file.excluded_apps), run_as_admin: file.run_as_admin })
+    Ok(Config { triggers, rings, excluded_apps: app_names(&file.excluded_apps), run_as_admin: file.run_as_admin, ring_scale, labels })
 }
 
 pub fn app_names(entries: &[String]) -> Vec<String> {
@@ -500,6 +521,19 @@ slice = [{ label = "Tab", keys = "Ctrl+T" }]
         assert!(read_ring_file("").is_err());
         let browser = M2.replace("[ring.default]", "[ring.unused]").replace("[ring.media]", "[ring.media2]").replace("ring = \"media\"", "ring = \"media2\"");
         assert!(read_ring_file(&browser).is_ok());
+    }
+
+    #[test]
+    fn appearance_options_parse_and_round_trip() {
+        let config = parse(M2).unwrap();
+        assert_eq!((config.ring_scale, config.labels), (1.0, true));
+        let text = format!("ring_size = \"Large\"
+labels = false
+{M2}");
+        let again = parse(&write_file(&read_file(&text).unwrap()).unwrap()).unwrap();
+        assert_eq!((again.ring_scale, again.labels), (1.25, false));
+        assert!(parse(&format!("ring_size = \"huge\"
+{M2}")).err().unwrap().contains("huge"));
     }
 
     #[test]

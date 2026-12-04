@@ -4,7 +4,8 @@ const G = {
   add: 0xE710, delete: 0xE74D, more: 0xE712, chevronDown: 0xE70D, keyboard: 0xE765, mouse: 0xE962,
   settings: 0xE713, info: 0xE946, error: 0xE783, warning: 0xE7BA, back: 0xE72B, forward: 0xE72A,
   power: 0xE7E8, document: 0xE8A5, edit: 0xE70F, label: 0xE8EC, action: 0xE945, apps: 0xE71D, folder: 0xE8B7, block: 0xF140,
-  reset: 0xE777, clear: 0xE711, swap: 0xE8AB, admin: 0xEA18, view: 0xE890,
+  reset: 0xE777, clear: 0xE711, swap: 0xE8AB, admin: 0xEA18, view: 0xE890, size: 0xE740, text: 0xE8D2,
+  feedback: 0xED15, log: 0xE9F9,
 };
 const MAX_SLICES = 12;
 const MOUSE_BUTTONS = ["middle", "x1", "x2", "back", "forward", "mbutton"];
@@ -15,6 +16,7 @@ const state = {
   icons: [],
   autostart: false,
   configPath: "",
+  logPath: "",
   version: "",
   elevated: false,
   page: "rings",
@@ -54,6 +56,7 @@ window.chrome.webview.addEventListener("message", (event) => {
       state.icons = sortIcons(message.icons);
       state.autostart = message.autostart;
       state.configPath = message.configPath;
+      state.logPath = message.logPath || "";
       state.version = message.version;
       state.elevated = !!message.elevated;
       ensureBasics();
@@ -1125,6 +1128,23 @@ function renderGeneral(page) {
         description: "Lets the ring work in apps that run as administrator, like Task Manager. Revolve restarts and Windows asks for permission once.",
         control: toggle(!!state.model.run_as_admin, (on) => { state.model.run_as_admin = on; changed(); }, "Run as administrator"),
       })),
+    group("Appearance",
+      card({
+        icon: G.size,
+        header: "Ring size",
+        description: "Large is easier to hit on a high-resolution screen, small covers less of what you're working on",
+        control: combo([
+          { value: "small", label: "Small" },
+          { value: "normal", label: "Normal" },
+          { value: "large", label: "Large" },
+        ], state.model.ring_size || "normal", (v) => { state.model.ring_size = v; changed(); render(); }, { width: "160px", label: "Ring size" }),
+      }),
+      card({
+        icon: G.text,
+        header: "Show labels",
+        description: "The name of the slice you point at, in the centre of the ring",
+        control: toggle(state.model.labels !== false, (on) => { state.model.labels = on; changed(); }, "Show labels"),
+      })),
     group("Excluded apps",
       h("div", { class: "card tall" }, glyph(G.block),
         h("div", { class: "card-text" },
@@ -1136,7 +1156,15 @@ function renderGeneral(page) {
           changed();
         })))),
     group("Config file",
-      card({ icon: G.document, header: "Location", description: state.configPath, control: button("Open", { onclick: () => send({ type: "openConfig" }) }) })));
+      card({ icon: G.document, header: "Location", description: state.configPath, control: button("Open", { onclick: () => send({ type: "openConfig" }) }) })),
+    group("Help",
+      card({
+        icon: G.feedback,
+        header: "Report a problem",
+        description: "Opens a new issue on GitHub with your Revolve and Windows version and the recent log filled in. You can read and change all of it before you send it.",
+        control: button("Report", { onclick: () => send({ type: "reportProblem" }) }),
+      }),
+      card({ icon: G.log, header: "Log", description: state.logPath, control: button("Open", { onclick: () => send({ type: "openLog" }) }) })));
 }
 
 function group(title, ...cards) {

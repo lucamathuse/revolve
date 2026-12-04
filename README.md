@@ -67,12 +67,15 @@ The settings window lives in the tray menu and is modelled on the Windows 11 Set
 - export a ring to a file and import rings other people made (rings it opens come along, and you see which slices start programs before anything is added)
 - record a trigger or shortcut by pressing it instead of typing it out
 - turn on Start with Windows
+- make the ring smaller or larger, or hide the label in its centre
 
 Changes save as you make them. The settings window runs as a separate process and exits completely when you close it, so it never adds to the ring's memory.
 
 ### The rest
 
-The tray icon has Settings, Pause and Quit. Pause helps with games that don't like global input hooks, and for apps you never want Revolve in, add them under General > Excluded apps.
+The tray icon has Settings, Pause, Report a problem and Quit. Pause helps with games that don't like global input hooks, and for apps you never want Revolve in, add them under General > Excluded apps.
+
+Revolve keeps a short log next to its config file: when it started, which ring opened over which app, and anything that went wrong. Report a problem opens a new GitHub issue with your Revolve and Windows version and the end of that log filled in, with your user folder and name taken out. Nothing is sent until you press Submit on GitHub yourself.
 
 The config is a plain TOML file and reloads as soon as you save it. If you break it, Revolve keeps the last working version and shows a notification with the error.
 
@@ -148,7 +151,7 @@ slice = [
 
 Icons are either character codes from [Segoe Fluent Icons](https://learn.microsoft.com/windows/apps/design/style/segoe-fluent-icons-font) or a path to a PNG, ICO, EXE or DLL. For a DLL with many icons, add the number after a comma, like `shell32.dll,4`. You don't need to look any of this up if you use the icon picker in the settings window.
 
-Window actions are `minimize`, `maximize`, `close`, `topmost` and `next-monitor`. A `run` command runs hidden unless you add `console = true`. Add `admin = true` to a `launch` or `run` slice to start it as administrator, and put `run_as_admin = true` at the top of the file to run Revolve itself as administrator. `when = "selection"` shows a slice only while text is selected, and `when = "clipboard"` only while there's something to paste.
+Window actions are `minimize`, `maximize`, `close`, `topmost` and `next-monitor`. A `run` command runs hidden unless you add `console = true`. Add `admin = true` to a `launch` or `run` slice to start it as administrator, and put `run_as_admin = true` at the top of the file to run Revolve itself as administrator. `ring_size = "small"` or `"large"` changes the size of the ring and `labels = false` hides the label in its centre. `when = "selection"` shows a slice only while text is selected, and `when = "clipboard"` only while there's something to paste.
 
 ## How it stays small
 
@@ -183,6 +186,8 @@ Working today:
 - [x] Importing and exporting rings so people can share them
 - [x] Keyboard control of an open ring
 - [x] Ready-made rings to start from
+- [x] Ring size and label options
+- [x] A log file and a Report a problem button
 
 For the first public release:
 
@@ -211,7 +216,7 @@ Add it under General > Excluded apps in the settings, and Revolve leaves its but
 No. Revolve talks to Win32 directly, which is a big part of why it's so small. On Linux or macOS I'd recommend [Kando](https://github.com/kando-menu/kando).
 
 **Does it collect any data?**
-No. Revolve has no telemetry and no accounts, and it never connects to the internet.
+No. Revolve has no telemetry and no accounts, and it never connects to the internet. The log stays on your computer, and it only ends up in a bug report if you press Report a problem and then submit the issue yourself.
 
 ## Contributing
 

@@ -1,5 +1,5 @@
 use crate::actions::{self, Action, window};
-use crate::{autostart, elevation};
+use crate::{autostart, diagnostics, elevation};
 use crate::config::{self, FileConfig, FileRing, FileSlice, FileTrigger, Icon, RingFile, Slice};
 use crate::fonts::{self, Fonts};
 use crate::icons;
@@ -34,6 +34,8 @@ enum Request {
     OpenConfig,
     RunningApps { id: u32 },
     ExportRings { id: u32, rings: Vec<ModelRing> },
+    ReportProblem,
+    OpenLog,
     ImportRings { id: u32 },
 }
 
@@ -41,6 +43,10 @@ enum Request {
 struct Model {
     #[serde(default)]
     run_as_admin: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    ring_size: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    labels: Option<bool>,
     triggers: Vec<FileTrigger>,
     rings: Vec<ModelRing>,
     #[serde(default)]
@@ -102,6 +108,18 @@ impl Bridge {
                 Ok(rings) => json!({ "type": "imported", "id": id, "rings": rings }),
                 Err(error) => json!({ "type": "imported", "id": id, "error": error }),
             },
+            Request::ReportProblem => {
+                diagnostics::report_problem();
+                return None;
+            }
+            Request::OpenLog => {
+                let path = diagnostics::log_path();
+                if !path.exists() {
+                    diagnostics::log(&format!("log started: {}", diagnostics::summary()));
+                }
+                actions::launch(&path.to_string_lossy(), "");
+                return None;
+            }
             Request::OpenConfig => {
                 actions::launch(&self.path.to_string_lossy(), "");
                 return None;
@@ -128,6 +146,8 @@ impl Bridge {
         };
         let model = Model {
             run_as_admin: file.run_as_admin,
+            ring_size: file.ring_size,
+            labels: file.labels,
             excluded_apps: file.excluded_apps,
             triggers: file.trigger,
             rings: file
@@ -145,13 +165,16 @@ impl Bridge {
             "autostart": autostart::enabled(),
             "elevated": elevation::is_elevated(),
             "configPath": self.path.to_string_lossy(),
+            "logPath": diagnostics::log_path().to_string_lossy(),
             "version": env!("CARGO_PKG_VERSION"),
         })
     }
 
     fn save(&self, model: Model) -> serde_json::Value {
         let excluded_apps = model.excluded_apps.into_iter().map(|a| a.trim().to_string()).filter(|a| !a.is_empty()).collect();
-        let mut file = FileConfig { run_as_admin: model.run_as_admin, trigger: model.triggers, excluded_apps, ..Default::default() };
+        let ring_size = model.ring_size.filter(|s| s != "normal");
+        let labels = model.labels.filter(|on| !on);
+        let mut file = FileConfig { run_as_admin: model.run_as_admin, ring_size, labels, trigger: model.triggers, excluded_apps, ..Default::default() };
         for ring in model.rings {
             let replaces = if ring.apps.is_empty() { None } else { ring.replaces };
             let entry = FileRing { slice: ring.slices, apps: ring.apps, replaces };
@@ -187,7 +210,7 @@ impl Bridge {
         let size = surface_size(scale);
         let mut pixmap = tiny_skia::Pixmap::new(size as u32, size as u32)?;
         let images = icons::load_all(slices.iter().map(|s| &s.icon), render::icon_pixels(scale));
-        let view = RingView { slices: &slices, images: &images, back: false, hovered: selected, theme: &theme, fonts, scale, zoom: 1.0 };
+        let view = RingView { slices: &slices, images: &images, back: false, labels: true, hovered: selected, theme: &theme, fonts, scale, zoom: 1.0 };
         render::draw(pixmap.data_mut(), size, &view);
         for pixel in pixmap.data_mut().chunks_exact_mut(4) {
             pixel.swap(0, 2);

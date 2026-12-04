@@ -253,8 +253,12 @@ fn is_extended(vk: VIRTUAL_KEY) -> bool {
 
 fn send(inputs: &[INPUT]) {
     if !inputs.is_empty() {
-        unsafe {
-            SendInput(inputs, size_of::<INPUT>() as i32);
+        let sent = unsafe { SendInput(inputs, size_of::<INPUT>() as i32) };
+        if (sent as usize) < inputs.len() {
+            crate::diagnostics::log(&format!(
+                "Windows took {sent} of {} key presses. The app in front may run as administrator.",
+                inputs.len()
+            ));
         }
     }
 }

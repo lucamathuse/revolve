@@ -2,7 +2,7 @@ use crate::actions::{self, Action, window};
 use crate::icons;
 use crate::{autostart, elevation};
 use crate::config::{self, Condition, Config, Slice, TapMode, TriggerInput};
-use crate::context;
+use crate::{context, diagnostics};
 use crate::fonts::{self, Fonts};
 use crate::geometry::*;
 use crate::hook::{self, CLICK_LEFT, KEY_SHIFT, MSG_CANCEL, MSG_CLICK, MSG_KEY, MSG_TRIGGER_DOWN, MSG_TRIGGER_UP};
@@ -131,12 +131,14 @@ pub fn run(replace: bool) -> Result<()> {
         let config = match config::parse(&config_text) {
             Ok(config) => config,
             Err(error) => {
+                diagnostics::log(&format!("couldn't start, the config has a problem: {error}"));
                 fail(&format!("Your config has a problem, so Revolve can't start:\n\n{error}\n\n{}", config_path.display()));
                 actions::launch(&config_path.to_string_lossy(), "");
                 return Ok(());
             }
         };
 
+        diagnostics::log(&format!("started: {}", diagnostics::summary()));
         let instance = GetModuleHandleW(None)?;
         let class = WNDCLASSEXW {
             cbSize: size_of::<WNDCLASSEXW>() as u32,
@@ -200,6 +202,7 @@ pub fn run(replace: bool) -> Result<()> {
             autostart::sync(run_as_admin);
         }
         message_loop(watch);
+        diagnostics::log("stopped");
         APP.with(|app| app.borrow_mut().take());
     }
     Ok(())
@@ -254,6 +257,7 @@ extern "system" fn window_proc(hwnd: HWND, message: u32, wparam: WPARAM, lparam:
         _ if message == hold_message() => with_app(|app| app.hold(wparam.0 != 0)),
         _ if message == quit_message() => unsafe { PostQuitMessage(0) },
         _ if message == elevate_failed_message() => with_app(|app| {
+            diagnostics::log("Windows didn't give permission to run as administrator");
             app.tray.notify(
                 "Revolve still runs without administrator rights",
                 "Windows didn't give permission, so apps running as administrator ignore the ring. Turn the setting off and on again to retry.",
@@ -283,8 +287,11 @@ impl App {
             return;
         }
         let Some(trigger) = self.config.triggers.get(index).copied() else { return };
-        let (place, warped_from) = placement_at_cursor();
+        let (place, warped_from) = placement_at_cursor(self.config.ring_scale);
         let ring = self.ring_for(trigger.ring);
+        let name = self.config.rings.get(ring).map_or("", |r| r.name.as_str());
+        let app = window::foreground_app().unwrap_or_else(|| "an app Revolve can't see".into());
+        diagnostics::log(&format!("opened ring \"{name}\" over {app}"));
         self.situation = Situation::default();
         let visible = self.visible(ring);
         let press = Press { trigger: index, ring, visible, place, at: now(), farthest: (0.0, 0.0), warped_from };
@@ -536,6 +543,7 @@ impl App {
             slices: &slices,
             images: &open.images,
             back: !open.parents.is_empty(),
+            labels: self.config.labels,
             hovered: open.hovered,
             theme: &self.theme,
             fonts: &self.fonts,
@@ -579,6 +587,7 @@ impl App {
         match config::parse(&self.config_text) {
             Ok(config) => {
                 self.close();
+                diagnostics::log("config reloaded");
                 hook::set_triggers(config.triggers.clone());
                 hook::set_excluded(config.excluded_apps.clone());
                 let was_admin = self.config.run_as_admin;
@@ -587,7 +596,10 @@ impl App {
                     apply_admin(self.config.run_as_admin);
                 }
             }
-            Err(error) => self.tray.notify("Revolve couldn't read your config", &format!("{error}. The previous settings stay active.")),
+            Err(error) => {
+                diagnostics::log(&format!("config not reloaded: {error}"));
+                self.tray.notify("Revolve couldn't read your config", &format!("{error}. The previous settings stay active."));
+            }
         }
     }
 
@@ -600,6 +612,7 @@ impl App {
                 self.tray.set_paused(self.paused);
             }
             Some(Command::Settings) => open_settings(),
+            Some(Command::Report) => diagnostics::report_problem(),
             Some(Command::Quit) => unsafe { PostQuitMessage(0) },
             None => {}
         }
@@ -648,7 +661,7 @@ fn cursor_offset(place: &Placement) -> (f32, f32) {
     ((cursor.x - place.origin.x) as f32, (cursor.y - place.origin.y) as f32)
 }
 
-fn placement_at_cursor() -> (Placement, Option<POINT>) {
+fn placement_at_cursor(size: f32) -> (Placement, Option<POINT>) {
     let mut cursor = POINT::default();
     unsafe {
         let _ = GetCursorPos(&mut cursor);
@@ -658,7 +671,7 @@ fn placement_at_cursor() -> (Placement, Option<POINT>) {
         let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
         let _ = GetMonitorInfoW(monitor, &mut info);
 
-        let scale = dpi_x as f32 / 96.0;
+        let scale = dpi_x as f32 / 96.0 * size;
         let size = surface_size(scale);
         let radius = (OUTER_RADIUS * scale).ceil() as i32;
         let work = info.rcWork;

@@ -15,12 +15,14 @@ const TRAY_ID: u32 = 1;
 pub enum Command {
     Settings,
     TogglePause,
+    Report,
     Quit,
 }
 
 const CMD_SETTINGS: usize = 1;
 const CMD_PAUSE: usize = 2;
 const CMD_QUIT: usize = 3;
+const CMD_REPORT: usize = 4;
 
 pub struct Tray {
     hwnd: HWND,
@@ -83,6 +85,7 @@ impl Tray {
             let _ = AppendMenuW(menu, MF_STRING, CMD_SETTINGS, w!("Settings"));
             let _ = SetMenuDefaultItem(menu, CMD_SETTINGS as u32, 0);
             let _ = AppendMenuW(menu, pause_flags, CMD_PAUSE, w!("Pause"));
+            let _ = AppendMenuW(menu, MF_STRING, CMD_REPORT, w!("Report a problem"));
             let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
             let _ = AppendMenuW(menu, MF_STRING, CMD_QUIT, w!("Quit Revolve"));
 
@@ -93,6 +96,7 @@ impl Tray {
             match picked.0 as usize {
                 CMD_SETTINGS => Some(Command::Settings),
                 CMD_PAUSE => Some(Command::TogglePause),
+                CMD_REPORT => Some(Command::Report),
                 CMD_QUIT => Some(Command::Quit),
                 _ => None,
             }

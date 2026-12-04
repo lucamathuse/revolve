@@ -136,6 +136,9 @@ fn start_in(command: &str, flags: PROCESS_CREATION_FLAGS, folder: Option<&str>) 
         {
             let _ = CloseHandle(process.hProcess);
             let _ = CloseHandle(process.hThread);
+        } else {
+            let error = windows::core::Error::from_thread();
+            crate::diagnostics::log(&format!("couldn't start {command}: {}", error.message()));
         }
     }
 }

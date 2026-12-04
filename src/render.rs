@@ -10,6 +10,7 @@ pub struct RingView<'a> {
     pub slices: &'a [&'a Slice],
     pub images: &'a [Option<Pixmap>],
     pub back: bool,
+    pub labels: bool,
     pub hovered: Option<usize>,
     pub theme: &'a Theme,
     pub fonts: &'a Fonts,
@@ -62,7 +63,7 @@ pub fn draw(pixels: &mut [u8], size: i32, view: &RingView) {
     fill(&mut pixmap, &circle(0.0, 0.0, INNER_RADIUS), theme.center_fill, ts);
     stroke(&mut pixmap, &circle(0.0, 0.0, INNER_RADIUS - 0.5), theme.center_border, 1.0, ts);
 
-    if let Some(slice) = view.hovered.and_then(|i| view.slices.get(i)) {
+    if let Some(slice) = view.hovered.filter(|_| view.labels).and_then(|i| view.slices.get(i)) {
         draw_label(&mut pixmap, &view.fonts.text, &slice.label, theme.text, ts);
     } else if view.back {
         draw_icon(&mut pixmap, &view.fonts.icons, BACK_ICON, 0.0, 0.0, theme.text, ts);
