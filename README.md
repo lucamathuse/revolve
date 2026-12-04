@@ -31,6 +31,7 @@ I also wanted it to look like something Microsoft shipped with Windows 11. It us
 - A slice can open another ring. The new ring appears in the same spot and stays open so you can click, and the centre turns into a Back button.
 - Rings can be tied to apps. Give a ring a list like `chrome.exe, msedge.exe` and it opens instead of your usual ring whenever one of those apps is in front.
 - A slice can show up only when it's useful: Copy only while text is selected, Paste only while there's something on the clipboard. The other slices close the gap. When Revolve can't tell whether text is selected, the slice shows anyway.
+- The keyboard works too. Once the ring stays open, the arrow keys or Tab move around it, Enter runs the slice, Backspace goes back to the previous ring and Esc closes it. The number keys run a slice straight away: 1 is the top one, then clockwise.
 - If you open the ring in a corner, it shifts inward and the cursor jumps to its centre so you can still flick in every direction.
 - The ring never takes focus, so a shortcut goes to the app you were working in.
 - It fades in over about 100 ms, and skips that if you've turned off animation effects in Windows. It stays sharp on any display scaling, including mixed setups like a 100 % laptop next to a 150 % monitor.
@@ -60,6 +61,7 @@ The settings window lives in the tray menu and is modelled on the Windows 11 Set
 
 - edit rings with a live preview, drawn by the same code that draws the real ring (click a slice in the preview to select it)
 - add, remove, reorder and rename slices and rings
+- start a new ring from a ready-made one: browser, media, window management, Office, VS Code or File Explorer
 - search the Segoe Fluent icon set for an icon, or use a PNG, an ICO, the icon of any program or the icon of a shortcut
 - tie a ring to specific apps, or pick them from the apps that are open right now
 - export a ring to a file and import rings other people made (rings it opens come along, and you see which slices start programs before anything is added)
@@ -179,6 +181,8 @@ Working today:
 - [x] Run as administrator, for Revolve itself and for single launch or command slices
 - [x] Slices that only show up when text is selected or something is on the clipboard
 - [x] Importing and exporting rings so people can share them
+- [x] Keyboard control of an open ring
+- [x] Ready-made rings to start from
 
 For the first public release:
 

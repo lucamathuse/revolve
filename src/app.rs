@@ -5,7 +5,7 @@ use crate::config::{self, Condition, Config, Slice, TapMode, TriggerInput};
 use crate::context;
 use crate::fonts::{self, Fonts};
 use crate::geometry::*;
-use crate::hook::{self, CLICK_LEFT, MSG_CANCEL, MSG_CLICK, MSG_TRIGGER_DOWN, MSG_TRIGGER_UP};
+use crate::hook::{self, CLICK_LEFT, KEY_SHIFT, MSG_CANCEL, MSG_CLICK, MSG_KEY, MSG_TRIGGER_DOWN, MSG_TRIGGER_UP};
 use crate::keys;
 use crate::render::{self, RingView};
 use crate::surface::Surface;
@@ -20,6 +20,7 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
 use windows::Win32::System::Threading::{CreateMutexW, INFINITE, Sleep};
 use windows::Win32::UI::HiDpi::*;
+use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{HSTRING, PCWSTR, Result, w};
 
@@ -100,6 +101,7 @@ struct OpenRing {
     images: Vec<Option<tiny_skia::Pixmap>>,
     place: Placement,
     hovered: Option<usize>,
+    keyboard_at: Option<(f32, f32)>,
     opened_at: i64,
     animate: bool,
     sticky: bool,
@@ -236,6 +238,7 @@ extern "system" fn window_proc(hwnd: HWND, message: u32, wparam: WPARAM, lparam:
         MSG_TRIGGER_UP => with_app(|app| app.trigger_up(wparam.0)),
         MSG_CLICK => with_app(|app| app.click(wparam.0 == CLICK_LEFT)),
         MSG_CANCEL => with_app(App::close),
+        MSG_KEY => with_app(|app| app.key((wparam.0 & 0xFFFF) as u16, wparam.0 & KEY_SHIFT != 0)),
         MSG_TRAY => {
             let event = (lparam.0 & 0xFFFF) as u32;
             if event == NIN_SELECT || event == NIN_BALLOONUSERCLICK {
@@ -345,6 +348,49 @@ impl App {
         }
     }
 
+    fn key(&mut self, vk: u16, shift: bool) {
+        let Some(open) = self.open.as_mut() else { return };
+        let count = open.visible.len();
+        if count == 0 {
+            return;
+        }
+        let digit = match vk {
+            0x30..=0x39 => Some(vk - 0x30),
+            _ if (VK_NUMPAD0.0..=VK_NUMPAD9.0).contains(&vk) => Some(vk - VK_NUMPAD0.0),
+            _ => None,
+        };
+        if let Some(digit) = digit {
+            let index = if digit == 0 { 9 } else { digit as usize - 1 };
+            if index < count {
+                let (ring, slice) = (open.ring, open.visible[index]);
+                self.run_slice(ring, slice);
+            }
+            return;
+        }
+        let step = match VIRTUAL_KEY(vk) {
+            VK_RIGHT | VK_DOWN => 1,
+            VK_LEFT => -1,
+            VK_UP => if open.hovered.is_none() { 1 } else { -1 },
+            VK_TAB => if shift { -1 } else { 1 },
+            VK_RETURN | VK_SPACE => {
+                if let Some(index) = open.hovered {
+                    let (ring, slice) = (open.ring, open.visible[index]);
+                    self.run_slice(ring, slice);
+                }
+                return;
+            }
+            VK_BACK => return self.back(),
+            _ => return,
+        };
+        open.hovered = Some(match open.hovered {
+            None if step > 0 => 0,
+            None => count - 1,
+            Some(index) => (index as isize + step).rem_euclid(count as isize) as usize,
+        });
+        open.keyboard_at = Some(cursor_offset(&open.place));
+        self.present();
+    }
+
     fn run_slice(&mut self, ring: usize, slice: usize) {
         let Some(action) = self.config.rings.get(ring).and_then(|r| r.slices.get(slice)).map(|s| s.action.clone()) else {
             return self.close();
@@ -381,6 +427,7 @@ impl App {
         open.images = icons::load_all(visible.iter().map(|&i| &ring.slices[i].icon), render::icon_pixels(open.place.scale));
         open.visible = visible;
         open.hovered = None;
+        open.keyboard_at = None;
         open.sticky = true;
         open.opened_at = now();
         unsafe {
@@ -425,6 +472,7 @@ impl App {
             images,
             place,
             hovered: None,
+            keyboard_at: None,
             opened_at: now(),
             animate: animations_enabled(),
             sticky,
@@ -466,7 +514,11 @@ impl App {
             return;
         }
         let Some(open) = self.open.as_mut() else { return };
-        let hovered = hovered_now(&open.visible, &open.place);
+        let offset = cursor_offset(&open.place);
+        if open.keyboard_at.is_some_and(|at| at != offset) {
+            open.keyboard_at = None;
+        }
+        let hovered = if open.keyboard_at.is_some() { open.hovered } else { hovered_now(&open.visible, &open.place) };
         let animating = open.animate && elapsed_ms(open.opened_at) < OPEN_ANIMATION_MS + 20.0;
         if hovered != open.hovered || animating {
             open.hovered = hovered;

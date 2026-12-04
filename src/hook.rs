@@ -1,18 +1,20 @@
 use crate::actions::window;
 use crate::config::{Trigger, TriggerInput};
-use crate::keys::{self, MouseButton, ALT, INJECTED_TAG, WIN};
+use crate::keys::{self, MouseButton, ALT, CTRL, INJECTED_TAG, SHIFT, WIN};
 use std::cell::Cell;
 use std::sync::Mutex;
 use windows::Win32::Foundation::*;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_TIME_CRITICAL};
-use windows::Win32::UI::Input::KeyboardAndMouse::VK_ESCAPE;
+use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 pub const MSG_TRIGGER_DOWN: u32 = WM_APP + 1;
 pub const MSG_TRIGGER_UP: u32 = WM_APP + 2;
 pub const MSG_CLICK: u32 = WM_APP + 3;
 pub const MSG_CANCEL: u32 = WM_APP + 4;
+pub const MSG_KEY: u32 = WM_APP + 5;
+pub const KEY_SHIFT: usize = 1 << 16;
 
 pub const CLICK_LEFT: usize = 0;
 pub const CLICK_RIGHT: usize = 1;
@@ -39,6 +41,7 @@ static SHARED: Mutex<Shared> = Mutex::new(Shared {
 
 thread_local! {
     static ACTIVE: Cell<Option<(usize, TriggerInput)>> = const { Cell::new(None) };
+    static SWALLOWED: Cell<[u64; 4]> = const { Cell::new([0; 4]) };
 }
 
 pub fn start(window: HWND) {
@@ -173,6 +176,23 @@ fn handle_key(vk: u16, down: bool) -> bool {
         }
         return true;
     }
+    if shared.sticky && ring_key(vk) {
+        let mut swallowed = SWALLOWED.get();
+        let (word, bit) = ((vk as usize >> 6) & 3, 1u64 << (vk & 63));
+        let modifiers = keys::held_modifiers();
+        if down && modifiers & (CTRL | ALT | WIN) == 0 {
+            swallowed[word] |= bit;
+            SWALLOWED.set(swallowed);
+            let shift = if modifiers & SHIFT != 0 { KEY_SHIFT } else { 0 };
+            post(&shared, MSG_KEY, vk as usize | shift);
+            return true;
+        }
+        if !down && swallowed[word] & bit != 0 {
+            swallowed[word] &= !bit;
+            SWALLOWED.set(swallowed);
+            return true;
+        }
+    }
 
     let input = TriggerInput::Key(vk);
     if let Some((index, active)) = ACTIVE.get() {
@@ -201,6 +221,11 @@ fn handle_key(vk: u16, down: bool) -> bool {
     ACTIVE.set(Some((index, input)));
     post(&shared, MSG_TRIGGER_DOWN, index);
     true
+}
+
+fn ring_key(vk: u16) -> bool {
+    let keys = [VK_LEFT, VK_RIGHT, VK_UP, VK_DOWN, VK_TAB, VK_RETURN, VK_SPACE, VK_BACK];
+    keys.iter().any(|k| k.0 == vk) || (0x30..=0x39).contains(&vk) || (VK_NUMPAD0.0..=VK_NUMPAD9.0).contains(&vk)
 }
 
 fn post(shared: &Shared, message: u32, param: usize) {

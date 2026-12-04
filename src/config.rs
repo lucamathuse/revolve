@@ -503,6 +503,13 @@ slice = [{ label = "Tab", keys = "Ctrl+T" }]
     }
 
     #[test]
+    fn media_key_names_from_the_readme_parse() {
+        for name in ["MediaNextTrack", "MediaNext", "MediaPrevTrack", "MediaPrev", "VolumeUp", "MediaStop"] {
+            assert!(keys::parse_sequence(name).is_ok(), "{name}");
+        }
+    }
+
+    #[test]
     fn written_m2_config_round_trips() {
         let text = write_file(&read_file(M2).unwrap()).unwrap();
         let again = parse(&text).unwrap();

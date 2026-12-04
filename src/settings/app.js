@@ -784,11 +784,123 @@ function nameProblem(name, own) {
   return null;
 }
 
+const STARTERS = [
+  { id: "empty", label: "An empty ring", slices: [{ label: "New slice", icon: "E734" }] },
+  {
+    id: "browser", label: "Browser", name: "browser", apps: ["chrome.exe", "msedge.exe", "firefox.exe", "brave.exe", "opera.exe", "vivaldi.exe"],
+    slices: [
+      { label: "New tab", icon: "E710", keys: "Ctrl+T" },
+      { label: "Next tab", icon: "E76C", keys: "Ctrl+Tab" },
+      { label: "Forward", icon: "E72A", keys: "Alt+Right" },
+      { label: "Reload", icon: "E72C", keys: "F5" },
+      { label: "Close tab", icon: "E711", keys: "Ctrl+W" },
+      { label: "Reopen tab", icon: "E7A7", keys: "Ctrl+Shift+T" },
+      { label: "Back", icon: "E72B", keys: "Alt+Left" },
+      { label: "Previous tab", icon: "E76B", keys: "Ctrl+Shift+Tab" },
+    ],
+  },
+  {
+    id: "media", label: "Media", name: "media",
+    slices: [
+      { label: "Play / Pause", icon: "E768", keys: "MediaPlayPause" },
+      { label: "Louder", icon: "E767", keys: "VolumeUp" },
+      { label: "Next track", icon: "E893", keys: "MediaNext" },
+      { label: "Quieter", icon: "E993", keys: "VolumeDown" },
+      { label: "Mute", icon: "E74F", keys: "VolumeMute" },
+      { label: "Sound settings", icon: "E713", launch: "ms-settings:sound" },
+      { label: "Previous track", icon: "E892", keys: "MediaPrev" },
+      { label: "Stop", icon: "E71A", keys: "MediaStop" },
+    ],
+  },
+  {
+    id: "windows", label: "Windows", name: "windows",
+    slices: [
+      { label: "Maximize", icon: "E922", window: "maximize" },
+      { label: "Snap right", icon: "E76C", keys: "Win+Right" },
+      { label: "Next monitor", icon: "E7F4", window: "next-monitor" },
+      { label: "Keep on top", icon: "E718", window: "topmost" },
+      { label: "Minimize", icon: "E921", window: "minimize" },
+      { label: "Show desktop", icon: "E770", keys: "Win+D" },
+      { label: "Task view", icon: "E7C4", keys: "Win+Tab" },
+      { label: "Snap left", icon: "E76B", keys: "Win+Left" },
+    ],
+  },
+  {
+    id: "office", label: "Office", name: "office", apps: ["winword.exe", "excel.exe", "powerpnt.exe", "outlook.exe", "onenote.exe"],
+    slices: [
+      { label: "Save", icon: "E74E", keys: "Ctrl+S" },
+      { label: "Redo", icon: "E7A6", keys: "Ctrl+Y" },
+      { label: "Bold", icon: "E8DD", keys: "Ctrl+B" },
+      { label: "Italic", icon: "E8DB", keys: "Ctrl+I" },
+      { label: "Underline", icon: "E8DC", keys: "Ctrl+U" },
+      { label: "Print", icon: "E749", keys: "Ctrl+P" },
+      { label: "Find", icon: "E721", keys: "Ctrl+F" },
+      { label: "Undo", icon: "E7A7", keys: "Ctrl+Z" },
+    ],
+  },
+  {
+    id: "code", label: "VS Code", name: "code", apps: ["code.exe"],
+    slices: [
+      { label: "Command palette", icon: "E765", keys: "Ctrl+Shift+P" },
+      { label: "Go to file", icon: "E8E5", keys: "Ctrl+P" },
+      { label: "Go to definition", icon: "E72A", keys: "F12" },
+      { label: "Rename symbol", icon: "E8AC", keys: "F2" },
+      { label: "Search in files", icon: "E721", keys: "Ctrl+Shift+F" },
+      { label: "Format", icon: "E8E4", keys: "Shift+Alt+F" },
+      { label: "Go back", icon: "E72B", keys: "Alt+Left" },
+      { label: "Sidebar", icon: "E700", keys: "Ctrl+B" },
+    ],
+  },
+  {
+    id: "explorer", label: "File Explorer", name: "explorer", apps: ["explorer.exe"],
+    note: "Windows runs the desktop and the taskbar in the same app, so it takes over there too.",
+    slices: [
+      { label: "Up one folder", icon: "E74A", keys: "Alt+Up" },
+      { label: "Forward", icon: "E72A", keys: "Alt+Right" },
+      { label: "New window", icon: "E8A7", keys: "Ctrl+N" },
+      { label: "Rename", icon: "E8AC", keys: "F2" },
+      { label: "Properties", icon: "E946", keys: "Alt+Enter" },
+      { label: "New folder", icon: "E8F4", keys: "Ctrl+Shift+N" },
+      { label: "Back", icon: "E72B", keys: "Alt+Left" },
+      { label: "Copy path", icon: "E71B", keys: "Ctrl+Shift+C" },
+    ],
+  },
+];
+
+function freeName(name) {
+  let free = name;
+  for (let n = 2; state.model.rings.some((r) => r.name === free); n++) free = `${name} ${n}`;
+  return free;
+}
+
+function starterDescription(starter) {
+  if (starter.id === "empty") return "One slice to start from.";
+  const apps = starter.apps ? ` Opens instead of your usual ring while ${starter.apps.slice(0, 3).map((a) => a.replace(/\.exe$/, "")).join(", ")}${starter.apps.length > 3 ? " or a similar app" : ""} is in front.` : "";
+  return `${starter.slices.map((s) => s.label).join(", ")}.${apps}${starter.note ? ` ${starter.note}` : ""}`;
+}
+
 async function newRing() {
-  const input = textbox("", null, { placeholder: "Name", label: "Ring name" });
-  const ok = await dialog({ title: "New ring", body: input, primary: "Create", check: () => nameProblem(input.value, null) });
+  let starter = STARTERS[0];
+  let typed = false;
+  const input = textbox("", () => { typed = true; }, { placeholder: "Name", label: "Ring name" });
+  const about = h("p", { class: "dialog-text starter-about" }, starterDescription(starter));
+  const pick = combo(STARTERS.map((s) => ({ value: s.id, label: s.label })), starter.id, (id) => {
+    starter = STARTERS.find((s) => s.id === id);
+    pick.querySelector(".combo-text").textContent = starter.label;
+    about.textContent = starterDescription(starter);
+    if (!typed || !input.value.trim()) { input.value = starter.name ? freeName(starter.name) : ""; typed = false; }
+  }, { width: "100%", label: "Start with" });
+  const body = h("div", { class: "new-ring" },
+    h("label", { class: "field-label" }, "Start with"), pick, about,
+    h("label", { class: "field-label" }, "Name"), input);
+  const ok = await dialog({ title: "New ring", body, primary: "Create", check: () => nameProblem(input.value, null) });
   if (!ok) return;
-  state.model.rings.push({ name: input.value.trim(), slices: [{ label: "New slice", icon: "E734" }] });
+  const ring = { name: input.value.trim(), slices: JSON.parse(JSON.stringify(starter.slices)) };
+  if (starter.apps) {
+    ring.apps = [...starter.apps];
+    ring.replaces = (state.model.rings.find((r) => r.name === "default") || state.model.rings[0]).name;
+  }
+  state.model.rings.push(ring);
   state.ring = state.model.rings.length - 1;
   state.slice = 0;
   changed();
