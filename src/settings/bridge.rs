@@ -1,4 +1,5 @@
 use crate::actions::{self, Action, window};
+use crate::{autostart, elevation};
 use crate::config::{self, FileConfig, FileRing, FileSlice, FileTrigger, Icon, Slice};
 use crate::fonts::{self, Fonts};
 use crate::icons;
@@ -12,13 +13,10 @@ use std::path::PathBuf;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
 use windows::Win32::System::Com::*;
-use windows::Win32::System::Registry::*;
 use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
-use windows::core::{BOOL, HSTRING, Interface, PCWSTR, w};
-
-const RUN_KEY: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
+use windows::core::{BOOL, HSTRING, Interface, w};
 
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
@@ -39,6 +37,8 @@ enum Request {
 
 #[derive(Serialize, Deserialize)]
 struct Model {
+    #[serde(default)]
+    run_as_admin: bool,
     triggers: Vec<FileTrigger>,
     rings: Vec<ModelRing>,
     #[serde(default)]
@@ -66,11 +66,7 @@ impl Bridge {
     pub fn new(hwnd: HWND) -> Self {
         let path = config::path();
         config::ensure_exists(&path);
-        unsafe {
-            if RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN_KEY, w!("ringmenu")).is_ok() {
-                set_autostart(true);
-            }
-        }
+        autostart::migrate_old_name();
         Bridge { hwnd, path, fonts: fonts::load(), holding: false }
     }
 
@@ -91,8 +87,9 @@ impl Bridge {
                 return None;
             }
             Request::Autostart { on } => {
-                set_autostart(on);
-                json!({ "type": "autostart", "on": autostart_enabled() })
+                let admin = std::fs::read_to_string(&self.path).ok().and_then(|text| config::read_file(&text).ok()).is_some_and(|file| file.run_as_admin);
+                autostart::set(on, admin);
+                json!({ "type": "autostart", "on": autostart::enabled() })
             }
             Request::RunningApps { id } => json!({ "type": "runningApps", "id": id, "apps": running_apps() }),
             Request::OpenConfig => {
@@ -120,6 +117,7 @@ impl Bridge {
             Err(error) => (FileConfig::default(), Some(error)),
         };
         let model = Model {
+            run_as_admin: file.run_as_admin,
             excluded_apps: file.excluded_apps,
             triggers: file.trigger,
             rings: file
@@ -134,7 +132,8 @@ impl Bridge {
             "problem": problem,
             "theme": theme_json(),
             "icons": self.available_icons(),
-            "autostart": autostart_enabled(),
+            "autostart": autostart::enabled(),
+            "elevated": elevation::is_elevated(),
             "configPath": self.path.to_string_lossy(),
             "version": env!("CARGO_PKG_VERSION"),
         })
@@ -142,7 +141,7 @@ impl Bridge {
 
     fn save(&self, model: Model) -> serde_json::Value {
         let excluded_apps = model.excluded_apps.into_iter().map(|a| a.trim().to_string()).filter(|a| !a.is_empty()).collect();
-        let mut file = FileConfig { trigger: model.triggers, excluded_apps, ..Default::default() };
+        let mut file = FileConfig { run_as_admin: model.run_as_admin, trigger: model.triggers, excluded_apps, ..Default::default() };
         for ring in model.rings {
             let replaces = if ring.apps.is_empty() { None } else { ring.replaces };
             let entry = FileRing { slice: ring.slices, apps: ring.apps, replaces };
@@ -306,25 +305,6 @@ fn theme_json() -> serde_json::Value {
         "dark": !theme::is_light(),
         "accent": palette.map(hex),
     })
-}
-
-fn autostart_enabled() -> bool {
-    unsafe {
-        RegGetValueW(HKEY_CURRENT_USER, RUN_KEY, w!("Revolve"), RRF_RT_REG_SZ, None, None, None).is_ok()
-    }
-}
-
-fn set_autostart(on: bool) {
-    unsafe {
-        if on {
-            let Ok(exe) = std::env::current_exe() else { return };
-            let command = HSTRING::from(format!("\"{}\"", exe.display()));
-            let bytes = std::slice::from_raw_parts(command.as_ptr().cast::<u8>(), (command.len() + 1) * 2);
-            let _ = RegSetKeyValueW(HKEY_CURRENT_USER, RUN_KEY, w!("Revolve"), REG_SZ.0, Some(bytes.as_ptr().cast()), bytes.len() as u32);
-        } else {
-            let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN_KEY, w!("Revolve"));
-        }
-    }
 }
 
 fn base64(bytes: &[u8]) -> String {

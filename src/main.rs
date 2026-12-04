@@ -2,7 +2,9 @@
 
 mod actions;
 mod app;
+mod autostart;
 mod config;
+mod elevation;
 mod fonts;
 mod geometry;
 mod hook;
@@ -15,9 +17,14 @@ mod theme;
 mod tray;
 
 fn main() -> windows::core::Result<()> {
-    if std::env::args().any(|arg| arg == "--settings") {
-        settings::run()
-    } else {
-        app::run()
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match args.first().map(String::as_str) {
+        Some("--settings") => settings::run(),
+        Some("--start") => {
+            elevation::helper(&args[1..]);
+            Ok(())
+        }
+        Some("--replace") => app::run(true),
+        _ => app::run(false),
     }
 }

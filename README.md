@@ -144,7 +144,7 @@ slice = [
 
 Icons are either character codes from [Segoe Fluent Icons](https://learn.microsoft.com/windows/apps/design/style/segoe-fluent-icons-font) or a path to a PNG, ICO, EXE or DLL. For a DLL with many icons, add the number after a comma, like `shell32.dll,4`. You don't need to look any of this up if you use the icon picker in the settings window.
 
-Window actions are `minimize`, `maximize`, `close`, `topmost` and `next-monitor`. A `run` command runs hidden unless you add `console = true`.
+Window actions are `minimize`, `maximize`, `close`, `topmost` and `next-monitor`. A `run` command runs hidden unless you add `console = true`. Add `admin = true` to a `launch` or `run` slice to start it as administrator, and put `run_as_admin = true` at the top of the file to run Revolve itself as administrator.
 
 ## How it stays small
 
@@ -174,11 +174,11 @@ Working today:
 - [x] Picking apps for a ring or the excluded list from the ones that are running
 - [x] A memory check in CI that fails the build if the ring goes over 10 MB
 - [x] A portable zip built for every release
+- [x] Run as administrator, for Revolve itself and for single launch or command slices
 
 For the first public release:
 
 - [ ] A signed installer
-- [ ] Support for admin windows like Task Manager or an elevated terminal (this needs the signed, installed build)
 - [ ] Automatic updates
 - [ ] `winget install Revolve`
 
@@ -193,7 +193,7 @@ If something you'd want isn't on the list, [open an issue](../../issues).
 ## FAQ
 
 **Does it work on admin windows like Task Manager?**
-Not yet. Windows doesn't let a normal app send input to an elevated one. The signed installer will be able to, because it can run with the extra permission Windows requires for that. Until then those windows ignore the ring.
+Yes, if you turn on General > Run as administrator. Windows doesn't let a normal app send input to one running as administrator, so Revolve has to run that way too. It asks for permission once, and from then on starts with Windows through a scheduled task without asking again. Programs you open from the ring still start with normal rights unless you turn on Run as administrator for that slice.
 
 **I use Logitech Options+. Will the gesture button conflict with Revolve?**
 It can. Map the gesture button to a spare key like F13 in Options+ and use F13 as your Revolve trigger.

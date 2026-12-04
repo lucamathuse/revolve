@@ -4,7 +4,7 @@ const G = {
   add: 0xE710, delete: 0xE74D, more: 0xE712, chevronDown: 0xE70D, keyboard: 0xE765, mouse: 0xE962,
   settings: 0xE713, info: 0xE946, error: 0xE783, warning: 0xE7BA, back: 0xE72B, forward: 0xE72A,
   power: 0xE7E8, document: 0xE8A5, edit: 0xE70F, label: 0xE8EC, action: 0xE945, apps: 0xE71D, folder: 0xE8B7, block: 0xF140,
-  reset: 0xE777, clear: 0xE711, swap: 0xE8AB,
+  reset: 0xE777, clear: 0xE711, swap: 0xE8AB, admin: 0xEA18,
 };
 const MAX_SLICES = 12;
 const MOUSE_BUTTONS = ["middle", "x1", "x2", "back", "forward", "mbutton"];
@@ -16,6 +16,7 @@ const state = {
   autostart: false,
   configPath: "",
   version: "",
+  elevated: false,
   page: "rings",
   ring: 0,
   slice: 0,
@@ -54,6 +55,7 @@ window.chrome.webview.addEventListener("message", (event) => {
       state.autostart = message.autostart;
       state.configPath = message.configPath;
       state.version = message.version;
+      state.elevated = !!message.elevated;
       ensureBasics();
       renderNav();
       render();
@@ -624,9 +626,11 @@ function sliceEditor(ring) {
     });
     cards.push(card({ header: "Open", control: [input, browse] }));
     cards.push(card({ header: "Arguments", control: textbox(slice.args, (v) => { slice.args = v; changed(); }, { placeholder: "Optional", width: "200px", label: "Arguments" }) }));
+    cards.push(adminCard(slice, "Windows asks for permission each time, unless Revolve itself runs as administrator"));
   } else if (kind === "run") {
     cards.push(card({ header: "Command", control: textbox(slice.run, (v) => { slice.run = v; changed(); }, { placeholder: "git pull", width: "260px", label: "Command" }) }));
     cards.push(card({ header: "Show the console window", control: toggle(!!slice.console, (on) => { slice.console = on; changed(); }, "Show the console window") }));
+    cards.push(adminCard(slice, "Windows asks for permission each time, unless Revolve itself runs as administrator"));
   } else if (kind === "window") {
     cards.push(card({ header: "What happens to the window in front", control: combo(WINDOW_ACTIONS, slice.window, (v) => { slice.window = v; changed(); }, { width: "220px", label: "Window action" }) }));
   } else if (kind === "ring") {
@@ -654,8 +658,16 @@ function sliceEditor(ring) {
   return h("div", { class: "stack" }, cards);
 }
 
+function adminCard(slice, description) {
+  return card({ header: "Run as administrator", description, control: toggle(!!slice.admin, (on) => {
+    if (on) slice.admin = true;
+    else delete slice.admin;
+    changed();
+  }, "Run as administrator") });
+}
+
 function setAction(slice, kind, ring) {
-  for (const key of [...ACTION_KEYS, "args", "console"]) delete slice[key];
+  for (const key of [...ACTION_KEYS, "args", "console", "admin"]) delete slice[key];
   if (kind === "window") slice.window = WINDOW_ACTIONS[0].value;
   else if (kind === "ring") slice.ring = state.model.rings.find((r) => r !== ring)?.name ?? "";
   else if (kind !== "none") slice[kind] = "";
@@ -911,9 +923,15 @@ function renderGeneral(page) {
     h("div", { class: "card about" }, ringSymbol(40),
       h("div", { class: "card-text" },
         h("span", { class: "about-name" }, "Revolve"),
-        h("span", { class: "card-description" }, `Version ${state.version}`))),
+        h("span", { class: "card-description" }, `Version ${state.version}${state.elevated ? " · Running as administrator" : ""}`))),
     group("Behavior",
-      card({ icon: G.power, header: "Start with Windows", control: toggle(state.autostart, (on) => send({ type: "autostart", on }), "Start with Windows") })),
+      card({ icon: G.power, header: "Start with Windows", control: toggle(state.autostart, (on) => send({ type: "autostart", on }), "Start with Windows") }),
+      card({
+        icon: G.admin,
+        header: "Run as administrator",
+        description: "Lets the ring work in apps that run as administrator, like Task Manager. Revolve restarts and Windows asks for permission once.",
+        control: toggle(!!state.model.run_as_admin, (on) => { state.model.run_as_admin = on; changed(); }, "Run as administrator"),
+      })),
     group("Excluded apps",
       h("div", { class: "card tall" }, glyph(G.block),
         h("div", { class: "card-text" },

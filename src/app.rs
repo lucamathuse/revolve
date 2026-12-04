@@ -1,5 +1,6 @@
 use crate::actions::{self, Action, window};
 use crate::icons;
+use crate::{autostart, elevation};
 use crate::config::{self, Config, TapMode, TriggerInput};
 use crate::fonts::{self, Fonts};
 use crate::geometry::*;
@@ -16,7 +17,7 @@ use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::Storage::FileSystem::*;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
-use windows::Win32::System::Threading::{CreateMutexW, INFINITE};
+use windows::Win32::System::Threading::{CreateMutexW, INFINITE, Sleep};
 use windows::Win32::UI::HiDpi::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{HSTRING, PCWSTR, Result, w};
@@ -89,14 +90,15 @@ thread_local! {
     static APP: RefCell<Option<App>> = const { RefCell::new(None) };
 }
 
-pub fn run() -> Result<()> {
+pub fn run(replace: bool) -> Result<()> {
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-        let _instance_lock = CreateMutexW(None, true, w!("Local\\Revolve.instance"));
-        if GetLastError() == ERROR_ALREADY_EXISTS {
-            fail("Revolve is already running. You'll find it in the notification area.");
+        let Some(_instance_lock) = acquire_instance(replace) else {
+            if !replace {
+                fail("Revolve is already running. You'll find it in the notification area.");
+            }
             return Ok(());
-        }
+        };
         let Some(fonts) = fonts::load() else {
             fail("Segoe UI and Segoe Fluent Icons could not be found in the Windows fonts folder.");
             return Ok(());
@@ -139,9 +141,13 @@ pub fn run() -> Result<()> {
             None,
         )?;
 
+        for message in [hold_message(), quit_message(), taskbar_created(), MSG_TRAY] {
+            let _ = ChangeWindowMessageFilterEx(hwnd, message, MSGFLT_ALLOW, None);
+        }
         hook::set_triggers(config.triggers.clone());
         hook::set_excluded(config.excluded_apps.clone());
         hook::start(hwnd);
+        let run_as_admin = config.run_as_admin;
         let tray = Tray::new(hwnd);
         if first_start {
             tray.welcome();
@@ -166,6 +172,11 @@ pub fn run() -> Result<()> {
             })
         });
 
+        if run_as_admin && !elevation::is_elevated() {
+            elevation::restart(true);
+        } else if elevation::is_elevated() {
+            autostart::sync(run_as_admin);
+        }
         message_loop(watch);
         APP.with(|app| app.borrow_mut().take());
     }
@@ -218,6 +229,13 @@ extern "system" fn window_proc(hwnd: HWND, message: u32, wparam: WPARAM, lparam:
         WM_TIMER if wparam.0 == RELOAD_TIMER => with_app(App::reload),
         WM_TIMER if wparam.0 == HOLD_TIMER => with_app(|app| app.hold(false)),
         _ if message == hold_message() => with_app(|app| app.hold(wparam.0 != 0)),
+        _ if message == quit_message() => unsafe { PostQuitMessage(0) },
+        _ if message == elevate_failed_message() => with_app(|app| {
+            app.tray.notify(
+                "Revolve still runs without administrator rights",
+                "Windows didn't give permission, so apps running as administrator ignore the ring. Turn the setting off and on again to retry.",
+            )
+        }),
         WM_SETTINGCHANGE => with_app(|app| app.tray.set_paused(app.paused)),
         _ if message == taskbar_created() => with_app(|app| app.tray.add()),
         _ => return unsafe { DefWindowProcW(hwnd, message, wparam, lparam) },
@@ -484,7 +502,11 @@ impl App {
                 self.close();
                 hook::set_triggers(config.triggers.clone());
                 hook::set_excluded(config.excluded_apps.clone());
+                let was_admin = self.config.run_as_admin;
                 self.config = config;
+                if self.config.run_as_admin != was_admin {
+                    apply_admin(self.config.run_as_admin);
+                }
             }
             Err(error) => self.tray.notify("Revolve couldn't read your config", &format!("{error}. The previous settings stay active.")),
         }
@@ -565,6 +587,57 @@ fn placement_at_cursor() -> (Placement, Option<POINT>) {
         let _ = SetCursorPos(cx, cy);
         (Placement { origin: POINT { x: cx, y: cy }, top_left, scale, size }, Some(cursor))
     }
+}
+
+fn apply_admin(admin: bool) {
+    if admin == elevation::is_elevated() {
+        autostart::sync(admin);
+        return;
+    }
+    if !admin {
+        autostart::sync(false);
+    }
+    elevation::restart(admin);
+}
+
+fn acquire_instance(replace: bool) -> Option<HANDLE> {
+    for attempt in 0..60 {
+        unsafe {
+            let handle = CreateMutexW(None, true, w!("Local\\Revolve.instance"));
+            let taken = GetLastError() == ERROR_ALREADY_EXISTS;
+            match handle {
+                Ok(handle) if !taken => return Some(handle),
+                Ok(handle) => {
+                    let _ = CloseHandle(handle);
+                }
+                Err(_) => {}
+            }
+            if !replace {
+                return None;
+            }
+            if attempt == 0 {
+                if let Ok(ring) = FindWindowW(w!("Revolve.ring"), None) {
+                    let _ = PostMessageW(Some(ring), quit_message(), WPARAM(0), LPARAM(0));
+                }
+            }
+            Sleep(100);
+        }
+    }
+    None
+}
+
+fn quit_message() -> u32 {
+    thread_local! {
+        static ID: u32 = unsafe { RegisterWindowMessageW(w!("Revolve.quit")) };
+    }
+    ID.with(|id| *id)
+}
+
+fn elevate_failed_message() -> u32 {
+    thread_local! {
+        static ID: u32 = unsafe { RegisterWindowMessageW(w!("Revolve.elevate-failed")) };
+    }
+    ID.with(|id| *id)
 }
 
 fn taskbar_created() -> u32 {

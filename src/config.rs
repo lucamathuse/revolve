@@ -36,6 +36,7 @@ ring = "default"
 #   text   = "Kind regards"   types the text
 #   launch = "notepad.exe"    opens an app, file, folder or URL; add args = "..." if needed
 #   run    = "git pull"       runs a command hidden; add console = true to see its window
+#   admin  = true             with launch or run: start it as administrator
 #   window = "minimize"       minimize, maximize, close, topmost or next-monitor for the app in front
 #   ring   = "media"          opens another ring; click its centre to go back
 # An icon can also be a file: "C:\\icons\\mail.png", an .ico, or an .exe/.dll ("shell32.dll,4" picks its 5th icon).
@@ -63,6 +64,7 @@ pub struct Config {
     pub triggers: Vec<Trigger>,
     pub rings: Vec<Ring>,
     pub excluded_apps: Vec<String>,
+    pub run_as_admin: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -107,6 +109,8 @@ pub enum Icon {
 #[derive(Deserialize, Serialize, Clone, Default)]
 #[serde(deny_unknown_fields)]
 pub struct FileConfig {
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub run_as_admin: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub excluded_apps: Vec<String>,
     #[serde(default)]
@@ -158,9 +162,15 @@ pub struct FileSlice {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub console: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub admin: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub window: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ring: Option<String>,
+}
+
+fn is_false(value: &bool) -> bool {
+    !value
 }
 
 const WRITTEN_HEADER: &str = "# Revolve configuration, written by Revolve Settings.
@@ -241,7 +251,7 @@ pub fn parse(text: &str) -> Result<Config, String> {
     if triggers.is_empty() {
         return Err("there is no [[trigger]], so no ring can be opened".into());
     }
-    Ok(Config { triggers, rings, excluded_apps: app_names(&file.excluded_apps) })
+    Ok(Config { triggers, rings, excluded_apps: app_names(&file.excluded_apps), run_as_admin: file.run_as_admin })
 }
 
 pub fn app_names(entries: &[String]) -> Vec<String> {
@@ -281,11 +291,12 @@ fn parse_trigger(entry: &FileTrigger, ring: usize) -> Result<Trigger, String> {
 fn parse_slice(entry: FileSlice, find: &impl Fn(&str) -> Option<usize>) -> Result<Slice, String> {
     let label = entry.label;
     let filled = |value: Option<String>| value.filter(|v| !v.trim().is_empty());
+    let admin = entry.admin.unwrap_or(false);
     let actions = [
         filled(entry.keys).map(|k| keys::parse_sequence(&k).map(Action::Keys)),
         filled(entry.text).map(|text| Ok(Action::Text(text))),
-        filled(entry.launch).map(|target| Ok(Action::Launch { target, args: entry.args.unwrap_or_default() })),
-        filled(entry.run).map(|command| Ok(Action::Run { command, console: entry.console.unwrap_or(false) })),
+        filled(entry.launch).map(|target| Ok(Action::Launch { target, args: entry.args.unwrap_or_default(), admin })),
+        filled(entry.run).map(|command| Ok(Action::Run { command, console: entry.console.unwrap_or(false), admin })),
         filled(entry.window).map(|w| WindowAction::parse(&w).map(Action::Window)),
         filled(entry.ring).map(|r| find(&r).map(Action::Ring).ok_or(format!("ring \"{r}\" doesn't exist"))),
     ];
@@ -402,6 +413,18 @@ slice = [{ label = "Tab", keys = "Ctrl+T" }]
         assert_eq!(config.excluded_apps, ["game.exe", "foo.exe"]);
         let written = write_file(&read_file(&text).unwrap()).unwrap();
         assert_eq!(parse(&written).unwrap().excluded_apps, ["game.exe", "foo.exe"]);
+    }
+
+    #[test]
+    fn admin_options_parse_and_round_trip() {
+        let text = format!("run_as_admin = true\n{}", M2.replace("run = \"git pull\", console = true", "run = \"git pull\", console = true, admin = true"));
+        let config = parse(&text).unwrap();
+        assert!(config.run_as_admin);
+        let admin_slices = config.rings.iter().flat_map(|r| &r.slices).filter(|s| matches!(s.action, Action::Run { admin: true, .. })).count();
+        assert_eq!(admin_slices, 1);
+        let again = parse(&write_file(&read_file(&text).unwrap()).unwrap()).unwrap();
+        assert!(again.run_as_admin);
+        assert!(!parse(M2).unwrap().run_as_admin);
     }
 
     #[test]

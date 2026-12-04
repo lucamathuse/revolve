@@ -1,7 +1,8 @@
+use crate::elevation;
 use crate::keys::{self, Chord};
 use windows::Win32::System::Environment::ExpandEnvironmentStringsW;
 use windows::Win32::System::Threading::*;
-use windows::Win32::Foundation::CloseHandle;
+use windows::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0};
 use windows::Win32::Storage::FileSystem::SearchPathW;
 use windows::core::{HSTRING, PCWSTR, PWSTR};
 
@@ -12,8 +13,8 @@ pub enum Action {
     Nothing,
     Keys(Vec<Chord>),
     Text(String),
-    Launch { target: String, args: String },
-    Run { command: String, console: bool },
+    Launch { target: String, args: String, admin: bool },
+    Run { command: String, console: bool, admin: bool },
     Window(WindowAction),
     Ring(usize),
 }
@@ -46,24 +47,37 @@ impl Action {
             Action::Nothing | Action::Ring(_) => {}
             Action::Keys(chords) => keys::send_chords(chords),
             Action::Text(text) => keys::send_text(text),
-            Action::Launch { target, args } => launch(target, args),
-            Action::Run { command, console } => run_command(command, *console),
+            Action::Launch { target, args, admin } => launch_as(target, args, *admin),
+            Action::Run { command, console, admin } => run_command(command, *console, *admin),
             Action::Window(action) => window::apply(*action),
         }
     }
 }
 
-fn run_command(command: &str, console: bool) {
+fn run_command(command: &str, console: bool, admin: bool) {
     let comspec = std::env::var("ComSpec").unwrap_or_else(|_| "cmd.exe".into());
     let (switch, flags) = if console { ("/k", CREATE_NEW_CONSOLE) } else { ("/c", CREATE_NO_WINDOW) };
     let home = std::env::var("USERPROFILE").ok();
+    if admin != elevation::is_elevated() {
+        elevation::start(admin, &comspec, &format!("{switch} {command}"), home.as_deref().unwrap_or(""), console);
+        return;
+    }
     start_in(&format!("\"{comspec}\" {switch} {command}"), flags, home.as_deref());
 }
 
 pub fn launch(target: &str, args: &str) {
+    launch_as(target, args, false);
+}
+
+fn launch_as(target: &str, args: &str, admin: bool) {
     let target = expand(target.trim());
     let lower = target.to_ascii_lowercase();
     let is_program = [".exe", ".com", ".bat", ".cmd"].iter().any(|ext| lower.ends_with(ext));
+    if admin != elevation::is_elevated() {
+        let file = if is_program { resolve(&target) } else { target };
+        elevation::start(admin, &file, &expand(args), "", true);
+        return;
+    }
 
     let command = if is_program || !args.is_empty() {
         let program = if is_program { resolve(&target) } else { target.clone() };
@@ -83,6 +97,21 @@ pub fn start_self(args: &str) {
 
 fn start(command: &str) {
     start_in(command, PROCESS_CREATION_FLAGS(0), None);
+}
+
+pub fn run_and_wait(command: &str) -> Option<u32> {
+    let mut line: Vec<u16> = command.encode_utf16().chain(Some(0)).collect();
+    let startup = STARTUPINFOW { cb: size_of::<STARTUPINFOW>() as u32, ..Default::default() };
+    let mut process = PROCESS_INFORMATION::default();
+    unsafe {
+        CreateProcessW(PCWSTR::null(), Some(PWSTR(line.as_mut_ptr())), None, None, false, CREATE_NO_WINDOW, None, PCWSTR::null(), &startup, &mut process).ok()?;
+        let finished = WaitForSingleObject(process.hProcess, 15_000) == WAIT_OBJECT_0;
+        let mut code = 1;
+        let _ = GetExitCodeProcess(process.hProcess, &mut code);
+        let _ = CloseHandle(process.hProcess);
+        let _ = CloseHandle(process.hThread);
+        finished.then_some(code)
+    }
 }
 
 fn start_in(command: &str, flags: PROCESS_CREATION_FLAGS, folder: Option<&str>) {
