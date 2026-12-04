@@ -60,6 +60,8 @@ struct ModelRing {
     slices: Vec<FileSlice>,
     #[serde(default)]
     apps: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    titles: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     replaces: Option<String>,
 }
@@ -158,7 +160,7 @@ impl Bridge {
             rings: file
                 .ring
                 .into_iter()
-                .map(|(name, ring)| ModelRing { name, slices: ring.slice, apps: ring.apps, replaces: ring.replaces })
+                .map(|(name, ring)| ModelRing { name, slices: ring.slice, apps: ring.apps, titles: ring.titles, replaces: ring.replaces })
                 .collect(),
         };
         json!({
@@ -181,8 +183,8 @@ impl Bridge {
         let labels = model.labels.filter(|on| !on);
         let mut file = FileConfig { run_as_admin: model.run_as_admin, ring_size, labels, trigger: model.triggers, excluded_apps, ..Default::default() };
         for ring in model.rings {
-            let replaces = if ring.apps.is_empty() { None } else { ring.replaces };
-            let entry = FileRing { slice: ring.slices, apps: ring.apps, replaces };
+            let replaces = if ring.apps.is_empty() && ring.titles.is_empty() { None } else { ring.replaces };
+            let entry = FileRing { slice: ring.slices, apps: ring.apps, titles: ring.titles, replaces };
             if file.ring.insert(ring.name.clone(), entry).is_some() {
                 return json!({ "type": "saved", "ok": false, "error": format!("there are two rings called \"{}\"", ring.name) });
             }
@@ -266,7 +268,7 @@ impl Bridge {
     fn export(&self, rings: Vec<ModelRing>) -> Result<(), Option<String>> {
         let name = rings.first().map(|r| r.name.clone()).unwrap_or_default();
         let file = RingFile {
-            ring: rings.into_iter().map(|r| (r.name, FileRing { slice: r.slices, apps: r.apps, replaces: r.replaces })).collect(),
+            ring: rings.into_iter().map(|r| (r.name, FileRing { slice: r.slices, apps: r.apps, titles: r.titles, replaces: r.replaces })).collect(),
         };
         let text = config::write_ring_file(&file).map_err(Some)?;
         let path = ring_dialog(self.hwnd, Some(&format!("{name}.toml"))).ok_or(None)?;
@@ -280,7 +282,7 @@ impl Bridge {
         Ok(file
             .ring
             .into_iter()
-            .map(|(name, ring)| ModelRing { name, slices: ring.slice, apps: ring.apps, replaces: ring.replaces })
+            .map(|(name, ring)| ModelRing { name, slices: ring.slice, apps: ring.apps, titles: ring.titles, replaces: ring.replaces })
             .collect())
     }
 

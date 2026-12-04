@@ -17,6 +17,8 @@ pub enum Action {
     Run { command: String, console: bool, admin: bool },
     Window(WindowAction),
     Ring(usize),
+    Steps(Vec<Action>),
+    Wait(u32),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -50,6 +52,11 @@ impl Action {
             Action::Launch { target, args, admin } => launch_as(target, args, *admin),
             Action::Run { command, console, admin } => run_command(command, *console, *admin),
             Action::Window(action) => window::apply(*action),
+            Action::Wait(ms) => std::thread::sleep(std::time::Duration::from_millis(*ms as u64)),
+            Action::Steps(steps) => {
+                let steps = steps.clone();
+                let _ = std::thread::Builder::new().stack_size(256 * 1024).spawn(move || steps.iter().for_each(Action::run));
+            }
         }
     }
 }

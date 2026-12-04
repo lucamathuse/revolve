@@ -29,7 +29,7 @@ I also wanted it to look like something Microsoft shipped with Windows 11. It us
 - A short press without moving can do one of two things. It can pass the normal click through, so X2 still works as Forward in your browser. Or it can keep the ring open so you can click a slice at your own pace (Esc or a right click closes it).
 - A ring holds up to 12 slices, each with a label and an icon. The label of the slice you're pointing at shows in the centre.
 - A slice can open another ring. The new ring appears in the same spot and stays open so you can click, and the centre turns into a Back button.
-- Rings can be tied to apps. Give a ring a list like `chrome.exe, msedge.exe` and it opens instead of your usual ring whenever one of those apps is in front.
+- Rings can be tied to apps. Give a ring a list like `chrome.exe, msedge.exe` and it opens instead of your usual ring whenever one of those apps is in front. Add words like `YouTube` and it only takes over while the window title contains one of them, so YouTube and Gmail can have their own rings in the same browser.
 - A slice can show up only when it's useful: Copy only while text is selected, Paste only while there's something on the clipboard. The other slices close the gap. When Revolve can't tell whether text is selected, the slice shows anyway.
 - The keyboard works too. Once the ring stays open, the arrow keys or Tab move around it, Enter runs the slice, Backspace goes back to the previous ring and Esc closes it. The number keys run a slice straight away: 1 is the top one, then clockwise.
 - If you open the ring in a corner, it shifts inward and the cursor jumps to its centre so you can still flick in every direction.
@@ -45,6 +45,7 @@ I also wanted it to look like something Microsoft shipped with Windows 11. It us
 | Open something | Opens an app, file, folder or website, with optional arguments | `notepad.exe`, `https://github.com`, `%USERPROFILE%\Downloads` |
 | Run a command | Runs a command in the background, or in a console window if you want to watch it | `git pull` |
 | Change the window | Minimizes, maximizes or closes the window in front, pins it on top, or moves it to the next monitor | `next-monitor` |
+| Do several things | Runs steps one after another, with optional waits in between | open Slack, wait, press `Ctrl+K`, type "standup" |
 | Open another ring | Swaps in another ring, so you can group things | a media ring |
 
 Media keys work too, like `MediaPlayPause` and `VolumeUp`.
@@ -60,7 +61,7 @@ You can set up as many triggers as you want, and each one can open its own ring.
 The settings window lives in the tray menu and is modelled on the Windows 11 Settings app, Mica background included. You can:
 
 - edit rings with a live preview, drawn by the same code that draws the real ring (click a slice in the preview to select it)
-- add, remove, reorder and rename slices and rings
+- add, remove and rename slices and rings, and drag slices around in the preview to reorder them
 - start a new ring from a ready-made one: browser, media, window management, Office, VS Code or File Explorer
 - search the Segoe Fluent icon set for an icon, or use a PNG, an ICO, the icon of any program or the icon of a shortcut
 - tie a ring to specific apps, or pick them from the apps that are open right now
@@ -151,7 +152,7 @@ slice = [
 
 Icons are either character codes from [Segoe Fluent Icons](https://learn.microsoft.com/windows/apps/design/style/segoe-fluent-icons-font) or a path to a PNG, ICO, EXE or DLL. For a DLL with many icons, add the number after a comma, like `shell32.dll,4`. You don't need to look any of this up if you use the icon picker in the settings window.
 
-Window actions are `minimize`, `maximize`, `close`, `topmost` and `next-monitor`. A `run` command runs hidden unless you add `console = true`. Add `admin = true` to a `launch` or `run` slice to start it as administrator, and put `run_as_admin = true` at the top of the file to run Revolve itself as administrator. `ring_size = "small"` or `"large"` changes the size of the ring and `labels = false` hides the label in its centre. `when = "selection"` shows a slice only while text is selected, and `when = "clipboard"` only while there's something to paste.
+Window actions are `minimize`, `maximize`, `close`, `topmost` and `next-monitor`. A `run` command runs hidden unless you add `console = true`. Add `admin = true` to a `launch` or `run` slice to start it as administrator, and put `run_as_admin = true` at the top of the file to run Revolve itself as administrator. A ring can have `titles = ["YouTube"]` next to or instead of `apps`. A slice can do several things with `steps = [{ launch = "slack.exe" }, { wait = 1500 }, { keys = "Ctrl+K" }, { text = "standup" }]`, where `wait` is in milliseconds. `ring_size = "small"` or `"large"` changes the size of the ring and `labels = false` hides the label in its centre. `when = "selection"` shows a slice only while text is selected, and `when = "clipboard"` only while there's something to paste.
 
 ## How it stays small
 
@@ -188,6 +189,9 @@ Working today:
 - [x] Ready-made rings to start from
 - [x] Ring size and label options
 - [x] A log file and a Report a problem button
+- [x] Slices that do several things in a row
+- [x] Rings for window titles, not just apps
+- [x] Reordering slices by dragging them in the preview
 
 For the first public release:
 

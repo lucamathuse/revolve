@@ -29,6 +29,12 @@ pub fn foreground_app() -> Option<String> {
     process_name(foreground_pid())
 }
 
+pub fn foreground_title() -> String {
+    let mut title = [0u16; 512];
+    let len = unsafe { GetWindowTextW(GetForegroundWindow(), &mut title) } as usize;
+    String::from_utf16_lossy(&title[..len])
+}
+
 pub fn foreground_pid() -> u32 {
     let mut pid = 0;
     unsafe {

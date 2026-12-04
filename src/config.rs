@@ -43,13 +43,16 @@ ring = "default"
 #   admin  = true             with launch or run: start it as administrator
 #   window = "minimize"       minimize, maximize, close, topmost or next-monitor for the app in front
 #   ring   = "media"          opens another ring; click its centre to go back
+#   steps  = [{ launch = "notepad.exe" }, { wait = 500 }, { text = "Hello" }]
+#                             does several things in a row; wait is in milliseconds
 #   when   = "selection"      only shows the slice while text is selected
 #   when   = "clipboard"      only shows the slice while there is something to paste
 # If Revolve can't tell, the slice shows. If no slice would be left, they all show.
 # An icon can also be a file: "C:\\icons\\mail.png", an .ico, or an .exe/.dll ("shell32.dll,4" picks its 5th icon).
 #
 # A ring with apps = ["chrome.exe", "msedge.exe"] opens instead of the ring named in replaces = "default"
-# whenever one of those apps is in front.
+# whenever one of those apps is in front. Add titles = ["YouTube"] to also require one of those words
+# in the window title, or use titles on its own for any app.
 
 [ring.default]
 slice = [
@@ -100,6 +103,7 @@ pub struct Ring {
     pub name: String,
     pub slices: Vec<Slice>,
     pub apps: Vec<String>,
+    pub titles: Vec<String>,
     pub replaces: Option<usize>,
 }
 
@@ -157,6 +161,8 @@ pub struct FileTrigger {
 pub struct FileRing {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub apps: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub titles: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub replaces: Option<String>,
     #[serde(default)]
@@ -189,6 +195,31 @@ pub struct FileSlice {
     pub ring: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub when: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub steps: Option<Vec<FileStep>>,
+}
+
+#[derive(Deserialize, Serialize, Clone, Default)]
+#[serde(deny_unknown_fields)]
+pub struct FileStep {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub keys: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub launch: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub args: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub run: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub console: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub admin: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub window: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wait: Option<u32>,
 }
 
 #[derive(Deserialize, Serialize, Default)]
@@ -213,7 +244,7 @@ pub fn read_ring_file(text: &str) -> Result<RingFile, String> {
     let first = file.ring.keys().next().cloned().unwrap_or_default();
     let check = FileConfig {
         trigger: vec![FileTrigger { keys: Some("Ctrl+Alt+F24".into()), ring: Some(first), ..Default::default() }],
-        ring: file.ring.iter().map(|(name, ring)| (name.clone(), FileRing { apps: Vec::new(), replaces: None, ..ring.clone() })).collect(),
+        ring: file.ring.iter().map(|(name, ring)| (name.clone(), FileRing { apps: Vec::new(), titles: Vec::new(), replaces: None, ..ring.clone() })).collect(),
         ..Default::default()
     };
     let text = toml::to_string(&check).map_err(|e| e.to_string())?;
@@ -291,7 +322,8 @@ pub fn parse(text: &str) -> Result<Config, String> {
             .map(|s| parse_slice(s, &find).map_err(|e| format!("ring \"{name}\": {e}")))
             .collect::<Result<Vec<_>, _>>()?;
         let apps = app_names(&ring.apps);
-        let replaces = match (apps.is_empty(), ring.replaces.as_deref()) {
+        let titles: Vec<String> = ring.titles.iter().map(|t| t.trim().to_lowercase()).filter(|t| !t.is_empty()).collect();
+        let replaces = match (apps.is_empty() && titles.is_empty(), ring.replaces.as_deref()) {
             (true, _) => None,
             (false, target) => {
                 let target = target.unwrap_or("default");
@@ -299,7 +331,7 @@ pub fn parse(text: &str) -> Result<Config, String> {
                 Some(found.ok_or_else(|| format!("ring \"{name}\" replaces \"{target}\", which isn't another ring"))?)
             }
         };
-        rings.push(Ring { name, slices, apps, replaces });
+        rings.push(Ring { name, slices, apps, titles, replaces });
     }
 
     let mut triggers = Vec::new();
@@ -351,29 +383,62 @@ fn parse_trigger(entry: &FileTrigger, ring: usize) -> Result<Trigger, String> {
     }
 }
 
+const MAX_WAIT_MS: u32 = 60_000;
+
+fn filled(value: Option<String>) -> Option<String> {
+    value.filter(|v| !v.trim().is_empty())
+}
+
+fn step_actions(step: FileStep) -> Vec<Result<Action, String>> {
+    let admin = step.admin.unwrap_or(false);
+    [
+        filled(step.keys).map(|k| keys::parse_sequence(&k).map(Action::Keys)),
+        filled(step.text).map(|text| Ok(Action::Text(text))),
+        filled(step.launch).map(|target| Ok(Action::Launch { target, args: step.args.unwrap_or_default(), admin })),
+        filled(step.run).map(|command| Ok(Action::Run { command, console: step.console.unwrap_or(false), admin })),
+        filled(step.window).map(|w| WindowAction::parse(&w).map(Action::Window)),
+        step.wait.map(|ms| match ms {
+            0..=MAX_WAIT_MS => Ok(Action::Wait(ms)),
+            _ => Err(format!("wait = {ms} is longer than a minute")),
+        }),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
+}
+
+fn parse_steps(steps: Vec<FileStep>) -> Result<Action, String> {
+    let mut parsed = Vec::with_capacity(steps.len());
+    for (number, step) in (1..).zip(steps) {
+        let mut actions = step_actions(step);
+        match actions.len() {
+            0 => return Err(format!("step {number} does nothing")),
+            1 => parsed.push(actions.remove(0).map_err(|e| format!("step {number}: {e}"))?),
+            _ => return Err(format!("step {number} can only have one of keys, text, launch, run, window or wait")),
+        }
+    }
+    Ok(Action::Steps(parsed))
+}
+
 fn parse_slice(entry: FileSlice, find: &impl Fn(&str) -> Option<usize>) -> Result<Slice, String> {
-    let label = entry.label;
-    let filled = |value: Option<String>| value.filter(|v| !v.trim().is_empty());
-    let admin = entry.admin.unwrap_or(false);
-    let actions = [
-        filled(entry.keys).map(|k| keys::parse_sequence(&k).map(Action::Keys)),
-        filled(entry.text).map(|text| Ok(Action::Text(text))),
-        filled(entry.launch).map(|target| Ok(Action::Launch { target, args: entry.args.unwrap_or_default(), admin })),
-        filled(entry.run).map(|command| Ok(Action::Run { command, console: entry.console.unwrap_or(false), admin })),
-        filled(entry.window).map(|w| WindowAction::parse(&w).map(Action::Window)),
-        filled(entry.ring).map(|r| find(&r).map(Action::Ring).ok_or(format!("ring \"{r}\" doesn't exist"))),
-    ];
-    let mut chosen = actions.into_iter().flatten();
-    let action = match (chosen.next(), chosen.next()) {
-        (None, _) => Action::Nothing,
-        (Some(action), None) => action.map_err(|e| format!("\"{label}\": {e}"))?,
-        _ => return Err(format!("\"{label}\" can only have one of keys, text, launch, run, window or ring")),
+    let FileSlice { label, icon, keys, text, launch, args, run, console, admin, window, ring, when, steps } = entry;
+    let mut actions = step_actions(FileStep { keys, text, launch, args, run, console, admin, window, wait: None });
+    if let Some(r) = filled(ring) {
+        actions.push(find(&r).map(Action::Ring).ok_or(format!("ring \"{r}\" doesn't exist")));
+    }
+    if let Some(steps) = steps.filter(|s| !s.is_empty()) {
+        actions.push(parse_steps(steps));
+    }
+    let action = match actions.len() {
+        0 => Action::Nothing,
+        1 => actions.remove(0).map_err(|e| format!("\"{label}\": {e}"))?,
+        _ => return Err(format!("\"{label}\" can only have one of keys, text, launch, run, window, ring or steps")),
     };
-    let icon = match entry.icon {
+    let icon = match icon {
         None => Icon::Glyph(FALLBACK_ICON),
         Some(icon) => parse_icon(&icon).ok_or_else(|| format!("\"{label}\": icon \"{icon}\" isn't a valid code or file"))?,
     };
-    let when = match entry.when.as_deref().map(|w| w.trim().to_ascii_lowercase()).as_deref() {
+    let when = match when.as_deref().map(|w| w.trim().to_ascii_lowercase()).as_deref() {
         None | Some("") | Some("always") => None,
         Some("selection") => Some(Condition::Selection),
         Some("clipboard") => Some(Condition::Clipboard),
@@ -534,6 +599,37 @@ labels = false
         assert_eq!((again.ring_scale, again.labels), (1.25, false));
         assert!(parse(&format!("ring_size = \"huge\"
 {M2}")).err().unwrap().contains("huge"));
+    }
+
+    #[test]
+    fn steps_parse_round_trip_and_are_checked() {
+        let text = M2.replace(
+            "{ label = \"Pull\", run = \"git pull\", console = true },",
+            "{ label = \"Pull\", steps = [{ launch = \"wt.exe\" }, { wait = 800 }, { text = \"git pull\" }, { keys = \"Enter\" }] },",
+        );
+        let config = parse(&text).unwrap();
+        let default = config.rings.iter().find(|r| r.name == "default").unwrap();
+        let Action::Steps(steps) = &default.slices[2].action else { panic!("not steps") };
+        assert_eq!(steps.len(), 4);
+        assert!(matches!(steps[1], Action::Wait(800)));
+        assert!(parse(&write_file(&read_file(&text).unwrap()).unwrap()).is_ok());
+        let error = |from: &str, to: &str| parse(&text.replace(from, to)).err().unwrap();
+        assert!(error("{ wait = 800 }", "{ wait = 800, text = \"x\" }").contains("step 2"));
+        assert!(error("{ wait = 800 }", "{ wait = 90000 }").contains("minute"));
+        assert!(error("{ wait = 800 }", "{}").contains("does nothing"));
+        assert!(error("{ keys = \"Enter\" }", "{ keys = \"Entr\" }").contains("step 4"));
+        assert!(error("steps = [", "keys = \"A\", steps = [").contains("only have one"));
+    }
+
+    #[test]
+    fn titles_make_a_ring_replace_another() {
+        let text = M2.replace("apps = [\"Chrome.exe\"]", "titles = [\" YouTube \"]");
+        let config = parse(&text).unwrap();
+        let browser = config.rings.iter().find(|r| r.name == "browser").unwrap();
+        assert_eq!(browser.titles, ["youtube"]);
+        assert!(browser.apps.is_empty() && browser.replaces.is_some());
+        let again = parse(&write_file(&read_file(&text).unwrap()).unwrap()).unwrap();
+        assert_eq!(again.rings.iter().find(|r| r.name == "browser").unwrap().titles, ["youtube"]);
     }
 
     #[test]

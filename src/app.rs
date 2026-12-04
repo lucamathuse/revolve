@@ -450,12 +450,21 @@ impl App {
         if !self.config.rings.iter().any(|r| r.replaces == Some(ring)) {
             return ring;
         }
-        let Some(app) = window::foreground_app() else { return ring };
-        self.config
-            .rings
-            .iter()
-            .position(|r| r.replaces == Some(ring) && r.apps.contains(&app))
-            .unwrap_or(ring)
+        let app = window::foreground_app().unwrap_or_default();
+        let title = window::foreground_title().to_lowercase();
+        let mut best: Option<(usize, u8)> = None;
+        for (index, candidate) in self.config.rings.iter().enumerate() {
+            let app_fits = candidate.apps.is_empty() || candidate.apps.contains(&app);
+            let title_fits = candidate.titles.is_empty() || candidate.titles.iter().any(|t| title.contains(t.as_str()));
+            if candidate.replaces != Some(ring) || !app_fits || !title_fits {
+                continue;
+            }
+            let score = 2 * !candidate.titles.is_empty() as u8 + !candidate.apps.is_empty() as u8;
+            if best.is_none_or(|(_, top)| score > top) {
+                best = Some((index, score));
+            }
+        }
+        best.map_or(ring, |(index, _)| index)
     }
 
     fn visible(&mut self, ring: usize) -> Vec<usize> {

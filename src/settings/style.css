@@ -584,3 +584,20 @@ textarea.textbox:focus { padding-bottom: 5px; }
 .ring-grid > .button:not(.combo) { grid-column: 2 / 4; justify-content: center; }
 .ring-grid > .button:not(.combo):has(+ .icon-button) { grid-column: 2; }
 .ring-grid > .icon-button { grid-column: 3; justify-self: end; }
+
+.preview { cursor: pointer; touch-action: none; }
+.preview.dragging { cursor: grabbing; }
+.card-control.step-control {
+  display: grid;
+  grid-template-columns: 170px minmax(0, 240px) 32px 32px 32px;
+  gap: 8px;
+  width: min(100%, 538px);
+  flex: none;
+}
+.step-control > :first-child { width: 100% !important; min-width: 0; }
+.step-control > :nth-child(2) { justify-self: start; max-width: 100%; }
+.step-control > .textbox { width: 100% !important; justify-self: stretch; }
+.step-control .keys { flex-wrap: nowrap; }
+.step-control .icon-button:disabled { opacity: 0.4; }
+.step-wait { display: inline-flex; align-items: center; gap: 8px; }
+.step-wait input::-webkit-inner-spin-button { opacity: 1; }

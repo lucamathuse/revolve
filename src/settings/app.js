@@ -1,7 +1,7 @@
 "use strict";
 
 const G = {
-  add: 0xE710, delete: 0xE74D, more: 0xE712, chevronDown: 0xE70D, keyboard: 0xE765, mouse: 0xE962,
+  add: 0xE710, delete: 0xE74D, more: 0xE712, chevronDown: 0xE70D, chevronUp: 0xE70E, title: 0xE7C3, keyboard: 0xE765, mouse: 0xE962,
   settings: 0xE713, info: 0xE946, error: 0xE783, warning: 0xE7BA, back: 0xE72B, forward: 0xE72A,
   power: 0xE7E8, document: 0xE8A5, edit: 0xE70F, label: 0xE8EC, action: 0xE945, apps: 0xE71D, folder: 0xE8B7, block: 0xF140,
   reset: 0xE777, clear: 0xE711, swap: 0xE8AB, admin: 0xEA18, view: 0xE890, size: 0xE740, text: 0xE8D2,
@@ -112,9 +112,15 @@ function cleanModel() {
       if (slice.launch === undefined) delete slice.args;
       if (slice.run === undefined || !slice.console) delete slice.console;
       if (!slice.when) delete slice.when;
+      if (slice.steps) {
+        slice.steps = slice.steps.filter((step) => Object.values(step).some((v) => v !== "" && v != null));
+        for (const step of slice.steps) for (const key of Object.keys(step)) if (step[key] === "") delete step[key];
+      }
     }
     ring.apps = (ring.apps || []).map((a) => a.trim()).filter(Boolean);
-    if (!ring.apps.length) delete ring.replaces;
+    ring.titles = (ring.titles || []).map((t) => t.trim()).filter(Boolean);
+    if (!ring.titles.length) delete ring.titles;
+    if (!ring.apps.length && !ring.titles) delete ring.replaces;
   }
   for (const trigger of model.triggers) if (!trigger.mouse) delete trigger.tap;
   return model;
@@ -463,7 +469,25 @@ function actionOf(slice) {
   return ACTION_KEYS.find((key) => slice[key] != null) || "none";
 }
 
-const ACTION_KEYS = ["keys", "text", "launch", "run", "window", "ring"];
+const ACTION_KEYS = ["keys", "text", "launch", "run", "window", "ring", "steps"];
+const STEP_KINDS = [
+  { value: "keys", label: "Press a shortcut" },
+  { value: "text", label: "Type text" },
+  { value: "launch", label: "Open" },
+  { value: "run", label: "Run a command" },
+  { value: "window", label: "Change the window" },
+  { value: "wait", label: "Wait" },
+];
+
+function stepKind(step) {
+  return STEP_KINDS.find((k) => step[k.value] != null)?.value || "keys";
+}
+
+function newStep(kind) {
+  if (kind === "window") return { window: WINDOW_ACTIONS[0].value };
+  if (kind === "wait") return { wait: 500 };
+  return { [kind]: "" };
+}
 const WINDOW_ACTIONS = [
   { value: "minimize", label: "Minimize" },
   { value: "maximize", label: "Maximize or restore" },
@@ -511,7 +535,10 @@ function renderRings(page) {
     alt: "Preview of the ring",
     tabindex: "0",
     draggable: "false",
-    onclick: (e) => pickFromPreview(e, ring),
+    onpointerdown: (e) => startDrag(e, ring),
+    onpointermove: (e) => moveDrag(e, ring),
+    onpointerup: (e) => endDrag(e, ring),
+    onpointercancel: () => { drag = null; },
     onkeydown: (e) => {
       const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
       if (!step) return;
@@ -522,7 +549,7 @@ function renderRings(page) {
   if (lastPreview) preview.src = lastPreview;
   const previewPane = h("div", { class: "preview-pane" },
     preview,
-    h("span", { class: "preview-caption" }, "Click a slice to edit it"),
+    h("span", { class: "preview-caption" }, "Click a slice to edit it, drag it to move it"),
     button("Add slice", { icon: G.add, disabled: ring.slices.length >= MAX_SLICES, onclick: () => addSlice(ring) }));
 
   page.append(h("div", { class: "ring-layout" }, previewPane, sliceEditor(ring)));
@@ -554,17 +581,29 @@ function appCards(ring) {
   }, { label: "Replaces" }) });
   const explain = () => {
     const list = ring.apps || [];
-    replaces.hidden = !list.length;
+    const titles = (ring.titles || []).filter(Boolean);
+    replaces.hidden = !list.length && !titles.length;
     const names = list.length > 2 ? `${list[0]}, ${list[1]} or another app on the list` : list.join(" or ");
+    const who = list.length ? names : "an app";
+    const words = titles.length ? ` with ${titles.map((t) => `“${t}”`).join(" or ")} in its title` : "";
     replaces.querySelector(".card-description").textContent =
-      `While ${names} is in front, triggers that open “${ring.replaces || fallback}” open “${ring.name}” instead.`;
+      `While ${who}${words} is in front, triggers that open “${ring.replaces || fallback}” open “${ring.name}” instead.`;
+  };
+  const keepReplaces = () => {
+    if (((ring.apps || []).length || (ring.titles || []).length) && !others.some((r) => r.name === ring.replaces)) ring.replaces = fallback;
   };
   const setApps = (list) => {
     ring.apps = list;
-    if (list.length && !others.some((r) => r.name === ring.replaces)) ring.replaces = fallback;
+    keepReplaces();
     explain();
     changed();
   };
+  const titles = textbox((ring.titles || []).join(", "), (v) => {
+    ring.titles = v.split(",").map((t) => t.trim()).filter(Boolean);
+    keepReplaces();
+    explain();
+    changed();
+  }, { placeholder: "YouTube, Gmail", label: "Window titles" });
   const apps = textbox((ring.apps || []).join(", "), (v) => setApps(v.split(",").map((a) => a.trim()).filter(Boolean)),
     { placeholder: "chrome.exe, msedge.exe", label: "Apps" });
   const pick = runningAppsButton((name) => {
@@ -574,6 +613,7 @@ function appCards(ring) {
   explain();
   return [
     card({ icon: G.apps, header: "Use in these apps", description: "This ring takes over while one of them is in front", controlClass: "ring-grid", control: [apps, pick] }),
+    card({ icon: G.title, header: "Window titles", description: "Only while the window title contains one of these words", controlClass: "ring-grid", control: titles }),
     replaces,
   ];
 }
@@ -609,6 +649,7 @@ function sliceEditor(ring) {
       { value: "run", label: "Run a command" },
       { value: "window", label: "Change the window" },
       { value: "ring", label: "Open another ring" },
+      { value: "steps", label: "Do several things" },
     ], kind, (value) => { setAction(slice, value, ring); changed(); render(); }, { width: "220px", label: "Action" }),
   });
   const rows = [];
@@ -639,6 +680,8 @@ function sliceEditor(ring) {
     rows.push(card({ header: "Command", control: textbox(slice.run, (v) => { slice.run = v; changed(); }, { placeholder: "git pull", width: "260px", label: "Command" }) }));
     rows.push(card({ header: "Show the console window", control: toggle(!!slice.console, (on) => { slice.console = on; changed(); }, "Show the console window") }));
     rows.push(adminCard(slice, "Windows asks for permission each time, unless Revolve itself runs as administrator"));
+  } else if (kind === "steps") {
+    rows.push(...stepRows(slice, ring));
   } else if (kind === "window") {
     rows.push(card({ header: "What happens to the window in front", control: combo(WINDOW_ACTIONS, slice.window, (v) => { slice.window = v; changed(); }, { width: "220px", label: "Window action" }) }));
   } else if (kind === "ring") {
@@ -680,6 +723,47 @@ function sliceEditor(ring) {
   return h("div", { class: "stack" }, cards);
 }
 
+function stepRows(slice, ring) {
+  const steps = slice.steps;
+  const redo = () => { changed(); refreshSliceEditor(ring); };
+  const rows = steps.map((step, index) => {
+    const kind = stepKind(step);
+    let value;
+    if (kind === "keys") {
+      value = shortcutControl(step.keys, { title: "Shortcut", onsave: (v) => { step.keys = v; redo(); } });
+    } else if (kind === "window") {
+      value = combo(WINDOW_ACTIONS, step.window, (v) => { step.window = v; changed(); }, { width: "200px", label: "Window action" });
+    } else if (kind === "wait") {
+      const box = textbox(String(step.wait ?? 500), (v) => { step.wait = Math.min(60000, Math.max(0, parseInt(v, 10) || 0)); changed(); }, { width: "90px", label: "Milliseconds" });
+      box.type = "number";
+      box.min = "0";
+      box.max = "60000";
+      box.step = "100";
+      value = h("span", { class: "step-wait" }, box, h("span", { class: "card-description" }, "ms"));
+    } else {
+      const placeholder = { text: "Text to type", launch: "notepad.exe or https://…", run: "git pull" }[kind];
+      value = textbox(step[kind], (v) => { step[kind] = v; changed(); }, { width: "200px", placeholder, label: placeholder });
+    }
+    const move = (to) => { [steps[index], steps[to]] = [steps[to], steps[index]]; redo(); };
+    return card({
+      header: `${index + 1}`,
+      controlClass: "step-control",
+      control: [
+        combo(STEP_KINDS, kind, (v) => { steps[index] = newStep(v); redo(); }, { width: "170px", label: `Step ${index + 1}` }),
+        value,
+        iconButton(G.chevronUp, "Move up", () => move(index - 1), index === 0),
+        iconButton(G.chevronDown, "Move down", () => move(index + 1), index === steps.length - 1),
+        iconButton(G.delete, "Remove step", () => { steps.splice(index, 1); if (!steps.length) steps.push(newStep("keys")); redo(); }),
+      ],
+    });
+  });
+  rows.push(card({
+    header: "Runs from top to bottom",
+    control: button("Add step", { icon: G.add, onclick: () => { steps.push(newStep("keys")); redo(); } }),
+  }));
+  return rows;
+}
+
 function adminCard(slice, description) {
   return card({ header: "Run as administrator", description, control: toggle(!!slice.admin, (on) => {
     if (on) slice.admin = true;
@@ -692,18 +776,56 @@ function setAction(slice, kind, ring) {
   for (const key of [...ACTION_KEYS, "args", "console", "admin"]) delete slice[key];
   if (kind === "window") slice.window = WINDOW_ACTIONS[0].value;
   else if (kind === "ring") slice.ring = state.model.rings.find((r) => r !== ring)?.name ?? "";
+  else if (kind === "steps") slice.steps = [newStep("keys")];
   else if (kind !== "none") slice[kind] = "";
 }
 
-function pickFromPreview(e, ring) {
+let drag = null;
+
+function sliceUnder(e, ring, anywhere) {
   const box = e.currentTarget.getBoundingClientRect();
   const dx = e.clientX - (box.left + box.width / 2);
   const dy = e.clientY - (box.top + box.height / 2);
   const distance = Math.hypot(dx, dy);
-  if (distance < 28 || distance > 128) return;
+  if (!anywhere && (distance < 28 || distance > 128)) return null;
+  if (distance < 12) return null;
   const step = (2 * Math.PI) / ring.slices.length;
   const angle = (Math.atan2(dx, -dy) + 2 * Math.PI) % (2 * Math.PI);
-  selectSlice(ring, Math.floor((angle + step / 2) / step) % ring.slices.length);
+  return Math.floor((angle + step / 2) / step) % ring.slices.length;
+}
+
+function startDrag(e, ring) {
+  if (e.button !== 0) return;
+  const index = sliceUnder(e, ring, false);
+  if (index == null) return;
+  drag = { from: index, at: index, moved: false };
+  try { e.currentTarget.setPointerCapture(e.pointerId); } catch { }
+}
+
+function moveDrag(e, ring) {
+  if (!drag) return;
+  const index = sliceUnder(e, ring, true);
+  if (index == null || index === drag.at) return;
+  const [slice] = ring.slices.splice(drag.at, 1);
+  ring.slices.splice(index, 0, slice);
+  drag.at = index;
+  drag.moved = true;
+  state.slice = index;
+  e.currentTarget.classList.add("dragging");
+  refreshPreview();
+}
+
+function endDrag(e, ring) {
+  if (!drag) return;
+  const { from, moved } = drag;
+  drag = null;
+  e.currentTarget.classList.remove("dragging");
+  if (moved) {
+    changed();
+    refreshSliceEditor(ring);
+  } else {
+    selectSlice(ring, from);
+  }
 }
 
 function refreshSliceEditor(ring) {
