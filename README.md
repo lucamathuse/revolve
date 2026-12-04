@@ -172,14 +172,15 @@ Working today:
 - [x] Config that reloads on save, portable mode, start with Windows
 - [x] Excluded apps, where Revolve's buttons and keys work as usual
 - [x] Picking apps for a ring or the excluded list from the ones that are running
+- [x] A memory check in CI that fails the build if the ring goes over 10 MB
+- [x] A portable zip built for every release
 
 For the first public release:
 
-- [ ] A signed installer and a portable zip
+- [ ] A signed installer
 - [ ] Support for admin windows like Task Manager or an elevated terminal (this needs the signed, installed build)
 - [ ] Automatic updates
 - [ ] `winget install Revolve`
-- [ ] A memory check in CI that fails the build if the ring goes over 10 MB
 
 Some time after that:
 

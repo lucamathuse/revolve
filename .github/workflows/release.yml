@@ -1,0 +1,49 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Check version
+        shell: pwsh
+        run: |
+          $version = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages[0].version
+          if ("v$version" -ne $env:GITHUB_REF_NAME) {
+            Write-Output "::error::Tag $env:GITHUB_REF_NAME doesn't match version $version in Cargo.toml."
+            exit 1
+          }
+          "VERSION=$version" | Out-File $env:GITHUB_ENV -Append
+
+      - name: Test
+        run: cargo test --release --locked
+
+      - name: Build
+        run: cargo build --release --locked
+
+      - name: Memory check
+        shell: powershell
+        run: .\tools\memcheck.ps1 -Exe target\release\revolve.exe -LimitMB 10
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $folder = "Revolve-$env:VERSION"
+          New-Item -ItemType Directory $folder | Out-Null
+          Copy-Item target\release\revolve.exe, README.md, LICENSE-MIT, LICENSE-APACHE $folder
+          Compress-Archive $folder "Revolve-$env:VERSION-x64.zip"
+          (Get-FileHash "Revolve-$env:VERSION-x64.zip" -Algorithm SHA256).Hash.ToLower() + "  Revolve-$env:VERSION-x64.zip" | Out-File SHA256SUMS.txt -Encoding ascii
+
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create $env:GITHUB_REF_NAME "Revolve-$env:VERSION-x64.zip" SHA256SUMS.txt --draft --generate-notes --title "Revolve $env:VERSION"
