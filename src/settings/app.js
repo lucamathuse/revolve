@@ -184,13 +184,13 @@ function combo(options, value, onchange, { width, label } = {}) {
   return el;
 }
 
-function card({ icon, header, description, control, iconElement }) {
+function card({ icon, header, description, control, iconElement, controlClass }) {
   return h("div", { class: "card" },
     iconElement || (icon != null && glyph(icon)),
     h("div", { class: "card-text" },
       h("span", { class: "card-header" }, header),
       description && h("span", { class: "card-description" }, description)),
-    control && h("div", { class: "card-control" }, control));
+    control && h("div", { class: `card-control${controlClass ? ` ${controlClass}` : ""}` }, control));
 }
 
 function keycaps(text, extra = "") {
@@ -490,8 +490,9 @@ function renderRings(page) {
       iconElement: ringSymbol(20),
       header: "Ring",
       description: `${ring.slices.length} of ${MAX_SLICES} slices`,
+      controlClass: "ring-grid",
       control: [
-        combo(rings.map((r, i) => ({ value: i, label: r.name })), state.ring, (i) => { state.ring = i; state.slice = 0; render(); }, { width: "200px", label: "Ring" }),
+        combo(rings.map((r, i) => ({ value: i, label: r.name })), state.ring, (i) => { state.ring = i; state.slice = 0; render(); }, { label: "Ring" }),
         button("New ring", { icon: G.add, onclick: newRing }),
         iconButtonMenu("More ring options", [
           { label: "Rename", run: renameRing },
@@ -546,11 +547,11 @@ function appCards(ring) {
   const others = state.model.rings.filter((r) => r !== ring);
   if (!others.length) return [];
   const fallback = (others.find((r) => r.name === "default") || others[0]).name;
-  const replaces = card({ icon: G.swap, header: "Replaces", description: " ", control: combo(others.map((r) => ({ value: r.name, label: r.name })), ring.replaces || fallback, (v) => {
+  const replaces = card({ icon: G.swap, header: "Replaces", description: " ", controlClass: "ring-grid", control: combo(others.map((r) => ({ value: r.name, label: r.name })), ring.replaces || fallback, (v) => {
     ring.replaces = v;
     explain();
     changed();
-  }, { width: "200px", label: "Replaces" }) });
+  }, { label: "Replaces" }) });
   const explain = () => {
     const list = ring.apps || [];
     replaces.hidden = !list.length;
@@ -565,14 +566,14 @@ function appCards(ring) {
     changed();
   };
   const apps = textbox((ring.apps || []).join(", "), (v) => setApps(v.split(",").map((a) => a.trim()).filter(Boolean)),
-    { placeholder: "chrome.exe, msedge.exe", width: "220px", label: "Apps" });
+    { placeholder: "chrome.exe, msedge.exe", label: "Apps" });
   const pick = runningAppsButton((name) => {
     setApps([...new Set([...(ring.apps || []), name])]);
     apps.value = ring.apps.join(", ");
   });
   explain();
   return [
-    card({ icon: G.apps, header: "Use in these apps", description: "This ring takes over while one of them is in front", control: [apps, pick] }),
+    card({ icon: G.apps, header: "Use in these apps", description: "This ring takes over while one of them is in front", controlClass: "ring-grid", control: [apps, pick] }),
     replaces,
   ];
 }

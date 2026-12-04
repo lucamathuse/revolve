@@ -573,3 +573,13 @@ textarea.textbox:focus { padding-bottom: 5px; }
 .new-ring { display: flex; flex-direction: column; }
 .field-label { font-size: 14px; margin: 0 0 6px; }
 .starter-about { color: var(--text2); font-size: 12px; margin: 8px 0 16px; min-height: 32px; }
+
+.card-control.ring-grid {
+  display: grid;
+  grid-template-columns: minmax(160px, 240px) minmax(0, 1fr) 32px;
+  width: min(100%, 440px);
+  flex: none;
+}
+.ring-grid > :first-child { grid-column: 1; width: 100%; min-width: 0; }
+.ring-grid > .button:not(.combo) { grid-column: 2; justify-content: center; }
+.ring-grid > .icon-button { grid-column: 3; justify-self: end; }
