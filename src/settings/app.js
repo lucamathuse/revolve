@@ -5,7 +5,7 @@ const G = {
   settings: 0xE713, info: 0xE946, error: 0xE783, warning: 0xE7BA, back: 0xE72B, forward: 0xE72A,
   power: 0xE7E8, document: 0xE8A5, edit: 0xE70F, label: 0xE8EC, action: 0xE945, apps: 0xE71D, folder: 0xE8B7, block: 0xF140,
   reset: 0xE777, clear: 0xE711, swap: 0xE8AB, admin: 0xEA18, view: 0xE890, size: 0xE740, text: 0xE8D2,
-  feedback: 0xED15, log: 0xE9F9, rotate: 0xE7AD, link: 0xE8A7,
+  feedback: 0xED15, log: 0xE9F9, rotate: 0xE7AD, link: 0xE8A7, gesture: 0xE7C9, timer: 0xE916,
 };
 const MAX_SLICES = 12;
 const MOUSE_BUTTONS = ["middle", "x1", "x2", "back", "forward", "mbutton"];
@@ -1273,6 +1273,23 @@ function renderGeneral(page) {
         description: "The name of the slice you point at, in the centre of the ring",
         control: toggle(state.model.labels !== false, (on) => { state.model.labels = on; changed(); }, "Show labels"),
       })),
+    group("Gestures",
+      card({
+        icon: G.gesture,
+        header: "Open rings while you drag",
+        description: "Drag to a slice that opens another ring, then turn or pause. It opens right where you are, so the whole path is one stroke. With a shortcut, keep holding Ctrl, Alt or Win and let go to choose.",
+        control: toggle(state.model.gestures !== false, (on) => { state.model.gestures = on; changed(); render(); }, "Open rings while you drag"),
+      }),
+      state.model.gestures !== false ? card({
+        icon: G.timer,
+        header: "Pause to open",
+        description: "How long to rest on a slice before its ring opens",
+        control: combo([
+          { value: "short", label: "Short" },
+          { value: "normal", label: "Normal" },
+          { value: "long", label: "Long" },
+        ], state.model.gesture_pause || "normal", (v) => { state.model.gesture_pause = v; changed(); }, { width: "160px", label: "Pause to open" }),
+      }) : null),
     group("Excluded apps",
       h("div", { class: "card tall" }, glyph(G.block),
         h("div", { class: "card-text" },

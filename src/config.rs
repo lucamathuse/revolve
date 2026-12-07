@@ -11,6 +11,11 @@ const DEFAULT_CONFIG: &str = r#"# Revolve configuration
 # ring_size = "normal"
 # labels = true
 
+# Hold the trigger and drag to a slice that opens another ring, then turn or pause to open it right there
+# and keep going in one stroke. gesture_pause is how long a pause takes: "short", "normal" or "long".
+# gestures = false turns this off.
+# gesture_pause = "normal"
+
 # Apps where Revolve stays out of the way, so its buttons and keys work as usual there:
 # excluded_apps = ["game.exe", "mstsc.exe"]
 
@@ -77,6 +82,7 @@ pub struct Config {
     pub run_as_admin: bool,
     pub ring_scale: f32,
     pub labels: bool,
+    pub gesture_pause: Option<u32>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -135,6 +141,10 @@ pub struct FileConfig {
     pub ring_size: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub labels: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gestures: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gesture_pause: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub excluded_apps: Vec<String>,
     #[serde(default)]
@@ -304,10 +314,21 @@ pub fn ring_scale(size: Option<&str>) -> Result<f32, String> {
     }
 }
 
+pub fn gesture_pause(gestures: Option<bool>, pause: Option<&str>) -> Result<Option<u32>, String> {
+    let ms = match pause.map(|s| s.trim().to_ascii_lowercase()).as_deref() {
+        None | Some("") | Some("normal") => 250,
+        Some("short") => 150,
+        Some("long") => 400,
+        Some(other) => return Err(format!("gesture_pause = \"{other}\" should be \"short\", \"normal\" or \"long\"")),
+    };
+    Ok(if gestures == Some(false) { None } else { Some(ms) })
+}
+
 pub fn parse(text: &str) -> Result<Config, String> {
     let file = read_file(text)?;
     let ring_scale = ring_scale(file.ring_size.as_deref())?;
     let labels = file.labels.unwrap_or(true);
+    let gesture_pause = gesture_pause(file.gestures, file.gesture_pause.as_deref())?;
     let names: Vec<String> = file.ring.keys().cloned().collect();
     let find = |name: &str| names.iter().position(|n| n == name);
 
@@ -346,7 +367,7 @@ pub fn parse(text: &str) -> Result<Config, String> {
     if triggers.is_empty() {
         return Err("there is no [[trigger]], so no ring can be opened".into());
     }
-    Ok(Config { triggers, rings, excluded_apps: app_names(&file.excluded_apps), run_as_admin: file.run_as_admin, ring_scale, labels })
+    Ok(Config { triggers, rings, excluded_apps: app_names(&file.excluded_apps), run_as_admin: file.run_as_admin, ring_scale, labels, gesture_pause })
 }
 
 pub fn app_names(entries: &[String]) -> Vec<String> {
@@ -599,6 +620,20 @@ labels = false
         assert_eq!((again.ring_scale, again.labels), (1.25, false));
         assert!(parse(&format!("ring_size = \"huge\"
 {M2}")).err().unwrap().contains("huge"));
+    }
+
+    #[test]
+    fn gesture_options_parse_and_round_trip() {
+        assert_eq!(parse(M2).unwrap().gesture_pause, Some(250));
+        let text = format!("gesture_pause = \"Long\"
+{M2}");
+        assert_eq!(parse(&write_file(&read_file(&text).unwrap()).unwrap()).unwrap().gesture_pause, Some(400));
+        let off = format!("gestures = false
+gesture_pause = \"short\"
+{M2}");
+        assert_eq!(parse(&write_file(&read_file(&off).unwrap()).unwrap()).unwrap().gesture_pause, None);
+        assert!(parse(&format!("gesture_pause = \"slow\"
+{M2}")).err().unwrap().contains("slow"));
     }
 
     #[test]

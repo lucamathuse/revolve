@@ -28,7 +28,9 @@ I also wanted it to look like something Microsoft shipped with Windows 11. It us
 - Only the direction of the flick matters once you leave the centre, so you can overshoot as far as you like. That's the trick that makes marking menus fast. For very quick flicks Revolve uses the farthest point the cursor reached, so a fast flick still counts.
 - A short press without moving can do one of two things. It can pass the normal click through, so X2 still works as Forward in your browser. Or it can keep the ring open so you can click a slice at your own pace (Esc or a right click closes it).
 - A ring holds up to 12 slices, each with a label and an icon. The label of the slice you're pointing at shows in the centre.
-- A slice can open another ring. The new ring appears in the same spot and stays open so you can click, and the centre turns into a Back button.
+- A slice can open another ring. Click it and the new ring appears in the same spot, with a Back button in the centre.
+- You don't have to stop to open it, though. While you hold the trigger, drag onto that slice and then turn or pause: the next ring opens right where the cursor is and you just keep going. Office, then Excel, then Paste values becomes one zigzag. The ring you came from stays faded in the background so you can see the path you took.
+- With a keyboard shortcut you can do the same without holding a key down the whole time. Tap the shortcut, keep holding Ctrl, Alt or Win, move the mouse, and let go of them to run the slice you're on.
 - Rings can be tied to apps. Give a ring a list like `chrome.exe, msedge.exe` and it opens instead of your usual ring whenever one of those apps is in front. Add words like `YouTube` and it only takes over while the window title contains one of them, so YouTube and Gmail can have their own rings in the same browser.
 - A slice can show up only when it's useful: Copy only while text is selected, Paste only while there's something on the clipboard. The other slices close the gap. When Revolve can't tell whether text is selected, the slice shows anyway.
 - The keyboard works too. Once the ring stays open, the arrow keys or Tab move around it, Enter runs the slice, Backspace goes back to the previous ring and Esc closes it. The number keys run a slice straight away: 1 is the top one, then clockwise.
@@ -152,7 +154,7 @@ slice = [
 
 Icons are either character codes from [Segoe Fluent Icons](https://learn.microsoft.com/windows/apps/design/style/segoe-fluent-icons-font) or a path to a PNG, ICO, EXE or DLL. For a DLL with many icons, add the number after a comma, like `shell32.dll,4`. You don't need to look any of this up if you use the icon picker in the settings window.
 
-Window actions are `minimize`, `maximize`, `close`, `topmost` and `next-monitor`. A `run` command runs hidden unless you add `console = true`. Add `admin = true` to a `launch` or `run` slice to start it as administrator, and put `run_as_admin = true` at the top of the file to run Revolve itself as administrator. A ring can have `titles = ["YouTube"]` next to or instead of `apps`. A slice can do several things with `steps = [{ launch = "slack.exe" }, { wait = 1500 }, { keys = "Ctrl+K" }, { text = "standup" }]`, where `wait` is in milliseconds. `ring_size = "small"` or `"large"` changes the size of the ring and `labels = false` hides the label in its centre. `when = "selection"` shows a slice only while text is selected, and `when = "clipboard"` only while there's something to paste.
+Window actions are `minimize`, `maximize`, `close`, `topmost` and `next-monitor`. A `run` command runs hidden unless you add `console = true`. Add `admin = true` to a `launch` or `run` slice to start it as administrator, and put `run_as_admin = true` at the top of the file to run Revolve itself as administrator. A ring can have `titles = ["YouTube"]` next to or instead of `apps`. A slice can do several things with `steps = [{ launch = "slack.exe" }, { wait = 1500 }, { keys = "Ctrl+K" }, { text = "standup" }]`, where `wait` is in milliseconds. `ring_size = "small"` or `"large"` changes the size of the ring and `labels = false` hides the label in its centre. `gestures = false` turns off opening rings mid-drag, and `gesture_pause = "short"` or `"long"` changes how long a pause takes. `when = "selection"` shows a slice only while text is selected, and `when = "clipboard"` only while there's something to paste.
 
 ## How it stays small
 
@@ -192,6 +194,7 @@ Working today:
 - [x] Slices that do several things in a row
 - [x] Rings for window titles, not just apps
 - [x] Reordering slices by dragging them in the preview
+- [x] Going through several rings in one stroke, and a turbo mode for shortcuts
 
 For the first public release:
 

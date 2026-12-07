@@ -35,9 +35,12 @@ const FLICK_MS: f64 = 400.0;
 const NIN_SELECT: u32 = WM_USER;
 const NIN_BALLOONUSERCLICK: u32 = WM_USER + 5;
 const MAX_DEPTH: usize = 8;
+const TRAIL_ALPHA: u8 = 130;
 
 struct App {
     hwnd: HWND,
+    trail: HWND,
+    trail_surface: Option<Surface>,
     fonts: Fonts,
     theme: Theme,
     config: Config,
@@ -74,6 +77,9 @@ struct Press {
     at: i64,
     farthest: (f32, f32),
     warped_from: Option<POINT>,
+    stroke: Gesture,
+    parents: Vec<usize>,
+    turbo: bool,
 }
 
 impl Press {
@@ -164,6 +170,29 @@ pub fn run(replace: bool) -> Result<()> {
             None,
         )?;
 
+        let trail_class = WNDCLASSEXW {
+            cbSize: size_of::<WNDCLASSEXW>() as u32,
+            lpfnWndProc: Some(trail_proc),
+            hInstance: instance.into(),
+            lpszClassName: w!("Revolve.trail"),
+            ..Default::default()
+        };
+        RegisterClassExW(&trail_class);
+        let trail = CreateWindowExW(
+            WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT,
+            w!("Revolve.trail"),
+            w!("Revolve"),
+            WS_POPUP,
+            0,
+            0,
+            0,
+            0,
+            None,
+            None,
+            Some(instance.into()),
+            None,
+        )?;
+
         for message in [hold_message(), quit_message(), taskbar_created(), MSG_TRAY] {
             let _ = ChangeWindowMessageFilterEx(hwnd, message, MSGFLT_ALLOW, None);
         }
@@ -182,6 +211,8 @@ pub fn run(replace: bool) -> Result<()> {
         APP.with(|app| {
             *app.borrow_mut() = Some(App {
                 hwnd,
+                trail,
+                trail_surface: None,
                 fonts,
                 theme: theme::current(),
                 config,
@@ -270,6 +301,13 @@ extern "system" fn window_proc(hwnd: HWND, message: u32, wparam: WPARAM, lparam:
     LRESULT(0)
 }
 
+extern "system" fn trail_proc(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    if message == WM_MOUSEACTIVATE {
+        return LRESULT(MA_NOACTIVATE as isize);
+    }
+    unsafe { DefWindowProcW(hwnd, message, wparam, lparam) }
+}
+
 fn with_app(action: impl FnOnce(&mut App)) {
     APP.with(|cell| {
         if let Ok(mut app) = cell.try_borrow_mut() {
@@ -294,20 +332,49 @@ impl App {
         diagnostics::log(&format!("opened ring \"{name}\" over {app}"));
         self.situation = Situation::default();
         let visible = self.visible(ring);
-        let press = Press { trigger: index, ring, visible, place, at: now(), farthest: (0.0, 0.0), warped_from };
+        let press = Press {
+            trigger: index,
+            ring,
+            visible,
+            place,
+            at: now(),
+            farthest: (0.0, 0.0),
+            warped_from,
+            stroke: Gesture::default(),
+            parents: Vec::new(),
+            turbo: false,
+        };
         if matches!(trigger.input, TriggerInput::Key(_)) {
-            self.show(ring, press.visible.clone(), press.place, false);
+            self.show(ring, press.visible.clone(), press.place, Vec::new(), false);
         }
         self.press = Some(press);
         self.start_ticking();
     }
 
     fn trigger_up(&mut self, index: usize) {
-        let Some(mut press) = self.press.take() else { return };
+        let Some(press) = self.press.as_mut() else { return };
         let Some(trigger) = self.config.triggers.get(press.trigger).copied() else { return self.close() };
         if press.trigger != index {
             return self.close();
         }
+        let current = cursor_offset(&press.place);
+        press.track(current);
+        let quick = elapsed_ms(press.at) < FLICK_MS;
+        let picked = pick_slice(current, press.farthest, press.visible.len(), press.place.scale, quick).is_some();
+        let turbo = self.config.gesture_pause.is_some()
+            && matches!(trigger.input, TriggerInput::Key(_))
+            && trigger.modifiers != 0
+            && keys::held_modifiers() & trigger.modifiers == trigger.modifiers;
+        if turbo && !picked {
+            press.turbo = true;
+            return;
+        }
+        let Some(press) = self.press.take() else { return };
+        self.finish(press);
+    }
+
+    fn finish(&mut self, mut press: Press) {
+        let Some(trigger) = self.config.triggers.get(press.trigger).copied() else { return self.close() };
         let current = cursor_offset(&press.place);
         press.track(current);
         let held = elapsed_ms(press.at);
@@ -316,15 +383,17 @@ impl App {
             let slice = press.visible[slice];
             let opens_ring = self.config.rings[press.ring].slices.get(slice).is_some_and(|s| matches!(s.action, Action::Ring(_)));
             if opens_ring && self.open.is_none() {
-                self.show(press.ring, press.visible.clone(), press.place, false);
+                self.show(press.ring, press.visible.clone(), press.place, press.parents.clone(), false);
             }
             return self.run_slice(press.ring, slice);
         }
-        if held >= TAP_MS || reaches(press.farthest, TAP_SLOP, scale) {
+        let nested = !press.parents.is_empty();
+        let lingered = held >= TAP_MS && !press.turbo;
+        if !nested && (lingered || reaches(press.farthest, TAP_SLOP, scale)) {
             return self.close();
         }
         match (trigger.tap, trigger.input) {
-            (TapMode::Passthrough, TriggerInput::Mouse(button)) => {
+            (TapMode::Passthrough, TriggerInput::Mouse(button)) if !nested => {
                 self.close();
                 if let Some(point) = press.warped_from {
                     unsafe {
@@ -335,7 +404,7 @@ impl App {
             }
             _ => {
                 if self.open.is_none() {
-                    self.show(press.ring, press.visible, press.place, true);
+                    self.show(press.ring, press.visible, press.place, press.parents, true);
                 }
                 if let Some(open) = self.open.as_mut() {
                     open.sticky = true;
@@ -429,6 +498,7 @@ impl App {
     fn switch_ring(&mut self) {
         let Some(target) = self.open.as_ref().map(|open| open.ring) else { return };
         let visible = self.visible(target);
+        self.hide_trail();
         let Some(ring) = self.config.rings.get(target) else { return self.close() };
         let Some(open) = self.open.as_mut() else { return };
         open.images = icons::load_all(visible.iter().map(|&i| &ring.slices[i].icon), render::icon_pixels(open.place.scale));
@@ -474,7 +544,7 @@ impl App {
         if shown.is_empty() { (0..slices.len()).collect() } else { shown }
     }
 
-    fn show(&mut self, ring: usize, visible: Vec<usize>, place: Placement, sticky: bool) {
+    fn show(&mut self, ring: usize, visible: Vec<usize>, place: Placement, parents: Vec<usize>, sticky: bool) {
         self.theme = theme::current();
         let Ok(surface) = Surface::new(place.size) else { return };
         let images = self.config.rings.get(ring).map_or_else(Vec::new, |r| {
@@ -484,7 +554,7 @@ impl App {
             surface,
             ring,
             visible,
-            parents: Vec::new(),
+            parents,
             images,
             place,
             hovered: None,
@@ -507,6 +577,7 @@ impl App {
             let _ = KillTimer(Some(self.hwnd), TICK_TIMER);
             let _ = ShowWindow(self.hwnd, SW_HIDE);
         }
+        self.hide_trail();
         hook::set_ring_state(false, false);
         self.open = None;
         self.press = None;
@@ -520,12 +591,23 @@ impl App {
 
     fn tick(&mut self) {
         if let Some(press) = self.press.as_mut() {
-            press.track(cursor_offset(&press.place));
+            let offset = cursor_offset(&press.place);
+            press.track(offset);
+            press.stroke.add(offset, now_ms());
+        }
+        if self.turbo_released() {
+            if let Some(press) = self.press.take() {
+                return self.finish(press);
+            }
+        }
+        if self.follow_stroke() {
+            return;
         }
         if let (Some(press), None) = (self.press.as_ref(), self.open.as_ref()) {
-            if elapsed_ms(press.at) >= SHOW_DELAY_MS || hovered_now(&press.visible, &press.place).is_some() {
-                let (ring, visible, place) = (press.ring, press.visible.clone(), press.place);
-                self.show(ring, visible, place, false);
+            let hovering = press.parents.is_empty() && hovered_now(&press.visible, &press.place).is_some();
+            if elapsed_ms(press.at) >= SHOW_DELAY_MS || hovering {
+                let (ring, visible, place, parents) = (press.ring, press.visible.clone(), press.place, press.parents.clone());
+                self.show(ring, visible, place, parents, false);
             }
             return;
         }
@@ -539,6 +621,96 @@ impl App {
         if hovered != open.hovered || animating {
             open.hovered = hovered;
             self.present();
+        }
+    }
+
+    fn turbo_released(&self) -> bool {
+        let Some(press) = self.press.as_ref().filter(|p| p.turbo) else { return false };
+        let Some(trigger) = self.config.triggers.get(press.trigger) else { return true };
+        keys::held_modifiers() & trigger.modifiers != trigger.modifiers
+    }
+
+    fn follow_stroke(&mut self) -> bool {
+        let Some(pause) = self.config.gesture_pause else { return false };
+        let Some(press) = self.press.as_ref() else { return false };
+        if press.parents.len() >= MAX_DEPTH {
+            return false;
+        }
+        let Some(at) = press.stroke.mark(press.place.scale, pause as f64, now_ms()) else { return false };
+        let Some(chosen) = slice_at(at.0, at.1, press.visible.len(), press.place.scale) else { return false };
+        let slice = self.config.rings.get(press.ring).and_then(|r| r.slices.get(press.visible[chosen]));
+        let Some(Action::Ring(target)) = slice.map(|s| &s.action) else { return false };
+        let corner = POINT { x: press.place.origin.x + at.0.round() as i32, y: press.place.origin.y + at.1.round() as i32 };
+        self.mark_into(*target, chosen, corner);
+        true
+    }
+
+    fn mark_into(&mut self, target: usize, chosen: usize, corner: POINT) {
+        let visible = self.visible(target);
+        let place = placement_at(corner, self.config.ring_scale);
+        if place.origin.x != corner.x || place.origin.y != corner.y {
+            let mut cursor = POINT::default();
+            unsafe {
+                let _ = GetCursorPos(&mut cursor);
+                let _ = SetCursorPos(cursor.x + place.origin.x - corner.x, cursor.y + place.origin.y - corner.y);
+            }
+        }
+        let shown = self.open.is_some();
+        if let Some(open) = self.open.as_mut() {
+            open.hovered = Some(chosen);
+            open.keyboard_at = None;
+            open.animate = false;
+        }
+        self.present();
+        if let Some(open) = self.open.take() {
+            self.show_trail(open.surface, open.place);
+        }
+        let Some(press) = self.press.as_mut() else { return };
+        press.parents.push(press.ring);
+        press.ring = target;
+        press.visible = visible;
+        press.place = place;
+        press.at = now();
+        press.farthest = (0.0, 0.0);
+        press.warped_from = None;
+        press.stroke = Gesture::default();
+        if shown {
+            let (visible, parents) = (press.visible.clone(), press.parents.clone());
+            self.show(target, visible, place, parents, false);
+        }
+    }
+
+    fn show_trail(&mut self, surface: Surface, place: Placement) {
+        let blend = BLENDFUNCTION {
+            BlendOp: AC_SRC_OVER as u8,
+            BlendFlags: 0,
+            SourceConstantAlpha: TRAIL_ALPHA,
+            AlphaFormat: AC_SRC_ALPHA as u8,
+        };
+        let extent = SIZE { cx: surface.size, cy: surface.size };
+        unsafe {
+            let _ = UpdateLayeredWindow(
+                self.trail,
+                None,
+                Some(&place.top_left),
+                Some(&extent),
+                Some(surface.dc()),
+                Some(&POINT::default()),
+                COLORREF(0),
+                Some(&blend),
+                ULW_ALPHA,
+            );
+            let _ = SetWindowPos(self.trail, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            let _ = ShowWindow(self.trail, SW_SHOWNOACTIVATE);
+        }
+        self.trail_surface = Some(surface);
+    }
+
+    fn hide_trail(&mut self) {
+        if self.trail_surface.take().is_some() {
+            unsafe {
+                let _ = ShowWindow(self.trail, SW_HIDE);
+            }
         }
     }
 
@@ -674,6 +846,19 @@ fn placement_at_cursor(size: f32) -> (Placement, Option<POINT>) {
     let mut cursor = POINT::default();
     unsafe {
         let _ = GetCursorPos(&mut cursor);
+    }
+    let place = placement_at(cursor, size);
+    if (place.origin.x, place.origin.y) == (cursor.x, cursor.y) {
+        return (place, None);
+    }
+    unsafe {
+        let _ = SetCursorPos(place.origin.x, place.origin.y);
+    }
+    (place, Some(cursor))
+}
+
+fn placement_at(cursor: POINT, size: f32) -> Placement {
+    unsafe {
         let monitor = MonitorFromPoint(cursor, MONITOR_DEFAULTTONEAREST);
         let (mut dpi_x, mut dpi_y) = (96, 96);
         let _ = GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi_x, &mut dpi_y);
@@ -687,11 +872,7 @@ fn placement_at_cursor(size: f32) -> (Placement, Option<POINT>) {
         let cx = cursor.x.clamp(work.left + radius, (work.right - radius).max(work.left + radius));
         let cy = cursor.y.clamp(work.top + radius, (work.bottom - radius).max(work.top + radius));
         let top_left = POINT { x: cx - size / 2, y: cy - size / 2 };
-        if (cx, cy) == (cursor.x, cursor.y) {
-            return (Placement { origin: cursor, top_left, scale, size }, None);
-        }
-        let _ = SetCursorPos(cx, cy);
-        (Placement { origin: POINT { x: cx, y: cy }, top_left, scale, size }, Some(cursor))
+        Placement { origin: POINT { x: cx, y: cy }, top_left, scale, size }
     }
 }
 
@@ -772,6 +953,14 @@ fn now() -> i64 {
         let _ = QueryPerformanceCounter(&mut value);
     }
     value
+}
+
+fn now_ms() -> f64 {
+    let mut frequency = 1;
+    unsafe {
+        let _ = QueryPerformanceFrequency(&mut frequency);
+    }
+    now() as f64 * 1000.0 / frequency as f64
 }
 
 fn elapsed_ms(since: i64) -> f64 {

@@ -48,6 +48,10 @@ struct Model {
     ring_size: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     labels: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    gestures: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    gesture_pause: Option<String>,
     triggers: Vec<FileTrigger>,
     rings: Vec<ModelRing>,
     #[serde(default)]
@@ -155,6 +159,8 @@ impl Bridge {
             run_as_admin: file.run_as_admin,
             ring_size: file.ring_size,
             labels: file.labels,
+            gestures: file.gestures,
+            gesture_pause: file.gesture_pause,
             excluded_apps: file.excluded_apps,
             triggers: file.trigger,
             rings: file
@@ -181,7 +187,18 @@ impl Bridge {
         let excluded_apps = model.excluded_apps.into_iter().map(|a| a.trim().to_string()).filter(|a| !a.is_empty()).collect();
         let ring_size = model.ring_size.filter(|s| s != "normal");
         let labels = model.labels.filter(|on| !on);
-        let mut file = FileConfig { run_as_admin: model.run_as_admin, ring_size, labels, trigger: model.triggers, excluded_apps, ..Default::default() };
+        let gestures = model.gestures.filter(|on| !on);
+        let gesture_pause = model.gesture_pause.filter(|s| s != "normal");
+        let mut file = FileConfig {
+            run_as_admin: model.run_as_admin,
+            ring_size,
+            labels,
+            gestures,
+            gesture_pause,
+            trigger: model.triggers,
+            excluded_apps,
+            ..Default::default()
+        };
         for ring in model.rings {
             let replaces = if ring.apps.is_empty() && ring.titles.is_empty() { None } else { ring.replaces };
             let entry = FileRing { slice: ring.slices, apps: ring.apps, titles: ring.titles, replaces };
