@@ -92,7 +92,7 @@ If you put a `config.toml` next to `revolve.exe`, Revolve uses that file instead
 You need Windows 10 or 11 and [Rust](https://rustup.rs) (stable).
 
 ```powershell
-git clone https://github.com/<owner>/revolve.git
+git clone https://github.com/lucamathuse/revolve.git
 cd revolve
 cargo build --release
 .\target\release\revolve.exe
